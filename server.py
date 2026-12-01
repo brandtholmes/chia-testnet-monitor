@@ -70,6 +70,7 @@ HERE = Path(__file__).resolve().parent
 PORT = ARGS.port
 POLL_SECONDS = 2.0
 HISTORY_EVERY = 10.0
+TRAFFIC_EVERY = 30.0  # peer traffic is binned this often, for the last two hours
 SECONDS_PER_BLOCK = 24 * 3600 / 4608  # same fallback as `chia farm summary`
 LOG_PATH = ROOT / "log/debug.log"
 BACKFILL_SECONDS = 4 * 3600  # how much log history to read on start
@@ -573,6 +574,9 @@ class Collector:
         self.blocks: dict[int, dict] = {}
         self.kind_order: list[str] = ["v1", "v2"]
         self.history: deque = deque(maxlen=720)
+        self.traffic: deque = deque(maxlen=240)
+        self.traffic_bin: dict | None = None
+        self.peer_bytes: dict[tuple, tuple[int, int]] = {}
         self.last_history = 0.0
         self.sps: deque = deque(maxlen=300)
         self.events: deque = deque(maxlen=60)
@@ -804,6 +808,27 @@ class Collector:
         return sorted(out, key=lambda h: (not h["local"], h["host"]))
 
     # ---- main loop ----------------------------------------------------
+    def _add_traffic(self, now: float, peers: list[dict]) -> None:
+        """Bytes to and from full node peers per bin. Counters are per connection, so only the growth of
+        connections seen last tick counts; a new connection's history before that isn't ours to see."""
+        nodes = [p for p in peers if p["type"] == "full node"]
+        seen = {(p["host"], p["port"], p["since"]): (p["read"], p["written"]) for p in nodes}
+        down = up = 0
+        for key, (read, written) in seen.items():
+            if key in self.peer_bytes:
+                down += max(0, read - self.peer_bytes[key][0])
+                up += max(0, written - self.peer_bytes[key][1])
+        self.peer_bytes = seen
+        b = self.traffic_bin
+        if b is None or now - b["t"] >= TRAFFIC_EVERY:
+            if b is not None:
+                self.traffic.append({"t": b["t"], "s": now - b["t"], "down": b["down"], "up": b["up"], "peers": round(b["peers"] / b["n"], 1)})
+            b = self.traffic_bin = {"t": now, "down": 0, "up": 0, "peers": 0, "n": 0}
+        b["down"] += down
+        b["up"] += up
+        b["peers"] += len(nodes)
+        b["n"] += 1
+
     def tick(self) -> None:
         if self.our_ph is None:
             targets = rpc("farmer", "get_reward_targets", {"search_for_private_key": False})
@@ -888,6 +913,8 @@ class Collector:
                 "since": c["creation_time"],
             })
 
+        self._add_traffic(now, peers)
+
         chain = [self.blocks[h] for h in sorted(self.blocks)]
         peak_h = node["height"] if node else (chain[-1]["h"] if chain else -1)
         seq = "".join(self.blocks[h]["kind"][1] if h in self.blocks else "0" for h in range(peak_h + 1))
@@ -961,6 +988,7 @@ class Collector:
             "kinds": self.kind_order,
             "chain": {"count": len(chain), "mix": mix, "ours": ours, "ours_by_kind": ours_kind, "seq": seq, "last_win_t": last_win_t},
             "history": list(self.history),
+            "traffic": list(self.traffic),
             "sps": list(self.sps)[-240:],
             "sp_totals": {**tot, "avg_s": tot["sum_s"] / tot["count"] if tot["count"] else 0.0},
             "events": sorted(list(self.events) + self._win_events(chain), key=lambda e: e["t"] or 0, reverse=True)[:40],

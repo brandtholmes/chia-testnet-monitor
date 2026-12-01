@@ -6,8 +6,8 @@ proofs and rewards by v1 and v2. Wins get confetti.
 
 It also checks that plot strength behaves as designed: it recomputes every plot's filter result per
 signage point, compares the totals with the harvester's own log, and shows passes, proofs and wins per
-strength. Running plot jobs, your peers, and a browser tab that changes colour when something is down
-are on the page too.
+strength, as a table or as charts. Running plot jobs, each harvester's lookups, your peers with their
+traffic, and a browser tab that changes colour when something is down are on the page too.
 
 ![Dashboard](screenshot.png)
 
@@ -122,8 +122,8 @@ Without it, lookups come from this machine's harvester log only.
 
 ## Credits
 
-The plot strength check, plotting progress, peers table, browser tab status and the Windows script
-(`pos2.ps1`) are by Brandt.
+The plot strength check and charts, plotting progress, harvesters panel, peers table and traffic charts,
+browser tab status and the Windows script (`pos2.ps1`) are by Brandt.
 
 ## License
 

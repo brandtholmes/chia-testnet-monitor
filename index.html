@@ -14,19 +14,20 @@
   color-scheme: light;
   --paper: #f2f4ef; --band: #e5eae2; --ink: #13241a; --ink-2: #4c5b52; --ink-3: #75837a; --rule: #cfd8cd; --faint: #dbe2d8;
   --v1: #3d6bb3; --v2: #2e9b4e; --yours: #b0457f; --warn: #a85a0c; --crit: #c23a3a;
+  --down: #2f6fbf; --up: #b08414;  /* peer traffic */
   --font: "Archivo", ui-sans-serif, system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
     --paper: #101813; --band: #16211a; --ink: #e4ebe3; --ink-2: #a7b4ab; --ink-3: #75847a; --rule: #2a382f; --faint: #1f2b23;
-    --v1: #5b86d0; --v2: #2fa457; --yours: #cf5f9b; --warn: #e39a3b; --crit: #e2625f;
+    --v1: #5b86d0; --v2: #2fa457; --yours: #cf5f9b; --warn: #e39a3b; --crit: #e2625f; --down: #4a80d0; --up: #ad801e;
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
   --paper: #101813; --band: #16211a; --ink: #e4ebe3; --ink-2: #a7b4ab; --ink-3: #75847a; --rule: #2a382f; --faint: #1f2b23;
-  --v1: #5b86d0; --v2: #2fa457; --yours: #cf5f9b; --warn: #e39a3b; --crit: #e2625f;
+  --v1: #5b86d0; --v2: #2fa457; --yours: #cf5f9b; --warn: #e39a3b; --crit: #e2625f; --down: #4a80d0; --up: #ad801e;
 }
 
 * { box-sizing: border-box; }
@@ -168,6 +169,32 @@ th:last-child, td:last-child { text-align: right; padding-right: 0; }
 .peers { padding: 16px 0 64px; }
 .harvesters td.behind, .peers td.behind { color: var(--warn); }
 
+/* Table or chart view for the strength and peer panels */
+.head-r { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 16px; }
+.views { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--band); }
+.views button { font: 500 13px/1 var(--font); color: var(--ink-2); background: transparent; border: 0; border-radius: 6px; padding: 6px 11px; cursor: pointer; }
+.views button:hover { color: var(--ink); }
+.views button[aria-pressed="true"] { background: var(--paper); color: var(--ink); box-shadow: 0 0 0 1px var(--rule); }
+.views button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.charts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px 32px; }
+.charts .wide { grid-column: 1 / -1; }
+.charts .slot { display: contents; }
+@media (max-width: 860px) { .charts { grid-template-columns: minmax(0, 1fr); } }
+.charts h3 { margin: 0 0 6px; font-size: 13.5px; font-weight: 600; color: var(--ink-2); }
+.charts svg { display: block; width: 100%; overflow: visible; }
+.charts svg text { font: 12px var(--font); fill: var(--ink-3); font-variant-numeric: tabular-nums; }
+.charts svg text.lbl { fill: var(--ink-2); }
+.charts svg text.val { fill: var(--ink); font-weight: 600; }
+.charts svg text.behind { fill: var(--warn); }
+.charts svg text.halo { paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }  /* axis labels over the lines */
+.legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--ink-2); margin: 0 0 14px; }
+.legend i { display: inline-block; vertical-align: middle; margin-right: 6px; }
+.legend .dot { width: 10px; height: 10px; border-radius: 50%; }
+.legend .tick { width: 2px; height: 14px; background: var(--ink); }
+.legend .band { width: 18px; height: 10px; border-radius: 2px; background: var(--ink-3); opacity: .22; }
+.legend .line { width: 16px; height: 2px; border-radius: 1px; }
+.legend .bar { width: 10px; height: 10px; border-radius: 2px; }
+
 #tip { position: fixed; z-index: 10; pointer-events: none; background: var(--ink); color: var(--paper); border-radius: 6px; padding: 7px 10px; font-size: 13px; line-height: 1.4; white-space: pre-line; max-width: 260px; opacity: 0; }
 #tip b { display: block; font-weight: 650; }
 #tip.on { opacity: 1; }
@@ -218,7 +245,7 @@ th:last-child, td:last-child { text-align: right; padding-right: 0; }
     </div>
   </section>
   <section class="strength" aria-labelledby="strength-h">
-    <div class="head"><h2 id="strength-h" data-tip-title="Plot strength" data-tip="Each step up in strength should halve how often a plot passes the filter and make each pass twice as likely to find a proof, so proofs and wins per GB-day should stay level across strengths. Plots above the maximum strength are skipped until their block.&#10;&#10;Expected proofs use the chance that a passing plot's proof beats the signage point interval at the difficulty of the time, as the harvester works it out. Each such proof should make a block, so expected wins are the same number; wins fall short if the solver is slow or a block is orphaned. Wins include any won while the monitor was down.">Plot strength</h2><span class="key" id="strength-key"></span></div>
+    <div class="head"><h2 id="strength-h" data-tip-title="Plot strength" data-tip="Each step up in strength should halve how often a plot passes the filter and make each pass twice as likely to find a proof, so proofs and wins per GB-day should stay level across strengths. Plots above the maximum strength are skipped until their block.&#10;&#10;Expected proofs use the chance that a passing plot's proof beats the signage point interval at the difficulty of the time, as the harvester works it out. Each such proof should make a block, so expected wins are the same number; wins fall short if the solver is slow or a block is orphaned. Wins include any won while the monitor was down.">Plot strength</h2><span class="head-r"><span class="key" id="strength-key"></span><span class="views" role="group" aria-label="Strength view"><button type="button" data-view="strength:table">Table</button><button type="button" data-view="strength:chart">Chart</button></span></span></div>
     <div class="scroll" id="strength"></div>
     <div id="strength-notes"></div>
   </section>
@@ -227,7 +254,7 @@ th:last-child, td:last-child { text-align: right; padding-right: 0; }
     <div class="scroll" id="harvesters"></div>
   </section>
   <section class="peers" aria-labelledby="peers-h">
-    <div class="head"><h2 id="peers-h">Peers</h2><span class="key" id="peers-key"></span></div>
+    <div class="head"><h2 id="peers-h">Peers</h2><span class="head-r"><span class="key" id="peers-key"></span><span class="views" role="group" aria-label="Peers view"><button type="button" data-view="peers:table">Table</button><button type="button" data-view="peers:chart">Chart</button></span></span></div>
     <div class="scroll" id="peers"></div>
   </section>
 </main>
@@ -246,6 +273,13 @@ function bytes(b) {
   return [b >= 100 ? b.toFixed(0) : b.toFixed(1), u[i]];
 }
 const bytesStr = (b) => bytes(b).join(" ");
+// Replace an element's markup only when it changed: rebuilding unchanged charts every poll costs layout
+// and paint, and drops the hover state under the pointer.
+function setHtml(el, html) {
+  if (el._html === html) return;
+  el._html = html;
+  el.innerHTML = html;
+}
 // Signage points and submitted blocks are logged at INFO, but Chia's default level is WARNING.
 const quietLevel = (service) => { const l = state.log_levels?.[service]; return ["WARNING", "WARN", "ERROR", "CRITICAL", "FATAL"].includes(l) ? l : null; };
 const SET_INFO = `<code>chia configure --set-log-level INFO</code>`;
@@ -294,8 +328,8 @@ function renderHealth() {
   if (sv.node) items.push(nodes.length ? ["ok", `${nodes.length} peer${nodes.length === 1 ? "" : "s"}`, "Full node peers", peerTip] : ["warn", "No peers"]);
   if (!sv.wallet || !s.wallet) items.push(["warn", "Wallet offline"]);
   else items.push([s.wallet.synced ? "ok" : "warn", s.wallet.synced ? "Wallet synced" : "Wallet syncing"]);
-  $("health").innerHTML = items.filter(([cls]) => cls !== "ok").map(([cls, text, tipTitle, tipBody]) =>
-    `<li class="${cls}"${tipBody ? ` data-tip-title="${esc(tipTitle)}" data-tip="${esc(tipBody)}"` : ""}>${cls === "warn" ? "▲ " : cls === "crit" ? "✕ " : ""}${esc(text)}</li>`).join("");
+  setHtml($("health"), items.filter(([cls]) => cls !== "ok").map(([cls, text, tipTitle, tipBody]) =>
+    `<li class="${cls}"${tipBody ? ` data-tip-title="${esc(tipTitle)}" data-tip="${esc(tipBody)}"` : ""}>${cls === "warn" ? "▲ " : cls === "crit" ? "✕ " : ""}${esc(text)}</li>`).join(""));
 }
 
 /* ---------- hero ---------- */
@@ -309,21 +343,21 @@ function tick() { if (countdownTarget) $("cd").innerHTML = countdownHtml(countdo
 
 function renderHero() {
   const f = state.fork, node = state.node;
-  if (!f || !node) { $("hero-label").textContent = "Waiting for the node"; $("cd").textContent = "–"; $("hero-caption").textContent = ""; countdownTarget = null; return; }
+  if (!f || !node) { $("hero-label").textContent = "Waiting for the node"; $("cd").textContent = "–"; setHtml($("hero-caption"), ""); countdownTarget = null; return; }
   const h = node.height;
   if (h < f.height) {
     countdownTarget = f.eta;
     $("hero-label").textContent = "Hard fork in";
-    $("hero-caption").innerHTML = `<b class="n">${fmt(f.height - h)}</b> blocks to go, ${whenPhrase(f.eta)}`;
+    setHtml($("hero-caption"), `<b class="n">${fmt(f.height - h)}</b> blocks to go, ${whenPhrase(f.eta)}`);
   } else if (h < f.v1_cutoff) {
     countdownTarget = f.cutoff_eta;
     $("hero-label").textContent = "v1 plots stop winning in";
-    $("hero-caption").innerHTML = `<b class="n">${fmt(f.v1_cutoff - h)}</b> blocks to the v1 cut-off, ${whenPhrase(f.cutoff_eta)}`;
+    setHtml($("hero-caption"), `<b class="n">${fmt(f.v1_cutoff - h)}</b> blocks to the v1 cut-off, ${whenPhrase(f.cutoff_eta)}`);
   } else {
     countdownTarget = null;
     $("hero-label").textContent = "Hard fork complete";
     $("cd").textContent = "v2 only";
-    $("hero-caption").innerHTML = `v1 proofs stopped counting at block <b class="n">${fmt(f.v1_cutoff)}</b>`;
+    setHtml($("hero-caption"), `v1 proofs stopped counting at block <b class="n">${fmt(f.v1_cutoff)}</b>`);
   }
   tick();
   renderRibbon();
@@ -336,7 +370,8 @@ function renderRibbon() {
   const D = Math.max(f.v1_cutoff * 1.1, (peak + 1) * 1.04), bs = Math.ceil(D / nb);
   const x = (height) => (height / bs) * step, endX = nb * step;
   const ours = new Set(state.chain.ours), lastBin = Math.floor(peak / bs);
-  let bars = "", hits = "";
+  let bars = "", notches = "", hits = "";
+  const notchSpans = [];
   for (let i = 0; i <= lastBin; i++) {
     const s = i * bs, e = Math.min(s + bs, peak + 1);
     let v1 = 0, v2 = 0, mine = 0;
@@ -349,9 +384,13 @@ function renderRibbon() {
     } else {
       bars += rect(base - hgt, hgt, "var(--faint)");
     }
+    if (mine) {
+      notches += `<path d="M${X + bw / 2 - 4.5},${top - 13} h9 l-4.5,7 z" fill="var(--yours)"/>`;
+      notchSpans.push([X + bw / 2 - 4.5, X + bw / 2 + 4.5]);
+    }
     const title = e - s === 1 ? `Block ${fmt(s)}` : `Blocks ${fmt(s)}–${fmt(e - 1)}`;
     const body = `v1 ${v1}, v2 ${v2}${mine ? `\nYou won ${mine}` : ""}`;
-    hits += `<rect x="${X - 0.5}" y="${top}" width="${step}" height="${bh}" fill="transparent" data-tip-title="${title}" data-tip="${esc(body)}"/>`;
+    hits += `<rect x="${X - 0.5}" y="${top - 16}" width="${step}" height="${bh + 16}" fill="transparent" data-tip-title="${title}" data-tip="${esc(body)}"/>`;
   }
 
   const fx = x(f.height), cx = x(f.v1_cutoff), nowX = x(peak + 1);
@@ -374,7 +413,7 @@ function renderRibbon() {
   const nowAnchorEnd = nowX > nowLabelW;
   const nowLeft = nowAnchorEnd ? nowX - nowLabelW : nowX, nowRight = nowAnchorEnd ? nowX : nowX + nowLabelW;
   // Labels go below the ribbon, or above it when they'd collide with "Now" or each other; if neither fits, the line stays unlabelled.
-  const taken = { [ly]: [[nowLeft, nowRight]], [top - 10]: [] };
+  const taken = { [ly]: [[nowLeft, nowRight]], [top - 10]: notchSpans };  // above the ribbon, our win markers
   const fits = (y, lx, w) => taken[y].every(([l, r]) => lx > r + 12 || lx + w < l - 12);
   for (const [mx, label, w] of [[fx, `Fork at ${fmt(f.height)}`, 100], [cx, `v1 cut-off at ${fmt(f.v1_cutoff)}`, 136]]) {
     marks += `<line x1="${mx}" x2="${mx}" y1="${top - 6}" y2="${base + 8}" stroke="var(--ink)" stroke-width="1.5"/>`;
@@ -387,11 +426,11 @@ function renderRibbon() {
   }
   marks += `<text class="strong" x="${nowAnchorEnd ? nowX - 4 : nowX}" y="${ly}" text-anchor="${nowAnchorEnd ? "end" : "start"}">Now ${fmt(peak)}</text>`;
 
-  el.innerHTML = `<svg width="${W}" height="${H}" class="${ribbonIntro ? "intro" : ""}" role="img"
+  setHtml(el, `<svg width="${W}" height="${H}" class="${ribbonIntro ? "intro" : ""}" role="img"
       aria-label="Chain from genesis to block ${fmt(peak)}, with the hard fork at ${fmt(f.height)} and the v1 cut-off at ${fmt(f.v1_cutoff)}">
     <defs><pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
       <rect width="7" height="7" fill="var(--v2)" fill-opacity=".06"/><line x1="0" y1="0" x2="0" y2="7" stroke="var(--rule)" stroke-width="2.5"/></pattern></defs>
-    ${regions}<g class="bars">${bars}</g>${marks}${hits}</svg>`;
+    ${regions}<g class="bars">${bars}</g>${notches}${marks}${hits}</svg>`);
   ribbonIntro = false;
 }
 function regionLabel(cx, cy, text) {
@@ -404,25 +443,25 @@ function renderFigures() {
   const { farm, node, wallet, chain, history } = state;
   const bv = farm?.by_version;
   const versionRow = (v) => { if (!bv) return ""; const [n, u] = bytes(bv[v].size); return `<dt><i class="sw" style="background:var(--${v})"></i>${v}</dt><dd>${num(fmt(bv[v].plots), plural(bv[v].plots, "plot"))}<i class="sep">·</i>${num(n, u)}</dd>`; };
-  $("fig-farm").innerHTML = `<div class="head"><h2>Your farm</h2></div>
+  setHtml($("fig-farm"), `<div class="head"><h2>Your farm</h2></div>
     <div class="bigrow"><p class="big n">${farm ? fmt(farm.plots) : "–"}<small>plots</small></p></div>
     <dl class="facts">${versionRow("v1")}${versionRow("v2")}
       <dt>Share</dt><dd>${num(farm?.share != null ? (farm.share * 100).toFixed(2) : "–", "%")}</dd>
-      <dt>Time to win</dt><dd>${durationNum(farm?.etw)}</dd></dl>`;
+      <dt>Time to win</dt><dd>${durationNum(farm?.etw)}</dd></dl>`);
 
   const space = bytes(node?.space);
-  $("fig-network").innerHTML = `<div class="head"><h2>Network</h2></div>
+  setHtml($("fig-network"), `<div class="head"><h2>Network</h2></div>
     <div class="bigrow"><p class="big n">${space[0]}<small>${space[1]}</small></p>${sparkline(history)}</div>
     <dl class="facts">${["v1", "v2"].map((v) => { const n = chain.mix[v] || 0; return `<dt><i class="sw" style="background:var(--${v})"></i>${v}</dt><dd>${num(fmt(n), plural(n, "block"))}</dd>`; }).join("")}
-      <dt>Height</dt><dd>${num(node ? fmt(node.height) : "–")}</dd></dl>`;
+      <dt>Height</dt><dd>${num(node ? fmt(node.height) : "–")}</dd></dl>`);
 
   const txch = wallet ? wallet.confirmed / 1e12 : null;
   const pending = wallet && wallet.unconfirmed !== wallet.confirmed ? `<dt>Pending</dt><dd>${num(fmt((wallet.unconfirmed - wallet.confirmed) / 1e12), "TXCH")}</dd>` : "";
-  $("fig-wallet").innerHTML = `<div class="head"><h2>Rewards</h2></div>
+  setHtml($("fig-wallet"), `<div class="head"><h2>Rewards</h2></div>
     <div class="bigrow"><p class="big n">${txch == null ? "–" : txch.toLocaleString(undefined, { maximumFractionDigits: 4 })}<small>TXCH</small></p></div>
     <dl class="facts">${pending}
       ${["v1", "v2"].map((v) => { const n = chain.ours_by_kind[v]; return `<dt><i class="sw" style="background:var(--${v})"></i>${v}</dt><dd>${num(fmt(n), plural(n, "block"))}</dd>`; }).join("")}
-      <dt>Last win</dt><dd>${!chain.ours.length ? num("–", "none yet") : chain.last_win_t ? durationNum(state.now - chain.last_win_t, " ago") : num(fmt(chain.ours[chain.ours.length - 1]), "block")}</dd></dl>`;
+      <dt>Last win</dt><dd>${!chain.ours.length ? num("–", "none yet") : chain.last_win_t ? durationNum(state.now - chain.last_win_t, " ago") : num(fmt(chain.ours[chain.ours.length - 1]), "block")}</dd></dl>`);
 }
 // A fact value: the number large, its unit small after it.
 const num = (n, unit = "") => `<b>${n}</b><span>${unit}</span>`;
@@ -441,8 +480,8 @@ function sparkline(hist) {
 /* ---------- signage points ---------- */
 function renderSp() {
   const el = $("sp-chart"), sps = state.sps, T = state.sp_totals, quiet = quietLevel("harvester");
-  if (quiet) { el.innerHTML = `<p class="empty">The harvester logs at ${esc(quiet)}, so signage points aren't in the log. Run ${SET_INFO} and restart Chia to see them.</p>`; $("sp-stats").innerHTML = ""; return; }
-  if (!sps.length) { el.innerHTML = `<p class="empty">No signage points yet. They arrive about every 9 seconds once the farmer is connected.</p>`; $("sp-stats").innerHTML = ""; return; }
+  if (quiet) { setHtml(el, `<p class="empty">The harvester logs at ${esc(quiet)}, so signage points aren't in the log. Run ${SET_INFO} and restart Chia to see them.</p>`); setHtml($("sp-stats"), ""); return; }
+  if (!sps.length) { setHtml(el, `<p class="empty">No signage points yet. They arrive about every 9 seconds once the farmer is connected.</p>`); setHtml($("sp-stats"), ""); return; }
   // Tp leaves room above the tallest bar for its proof and quality diamonds.
   const W = el.clientWidth || 600, H = 190, L = 0, R = 0, Tp = 28, B = 22;
   const maxE = Math.max(1, ...sps.map((s) => s.eligible));
@@ -464,15 +503,15 @@ function renderSp() {
     hits += `<rect x="${X - (slot - bw) / 2}" y="0" width="${slot}" height="${H - B}" fill="transparent" data-tip-title="${clock(s.t)}" data-tip="${esc(tip)}"/>`;
   });
   const mins = Math.round((sps[sps.length - 1].t - sps[0].t) / 60);
-  el.innerHTML = `<svg class="chart" width="${W}" height="${H}" role="img" aria-label="Plots passing the filter for each of the last ${sps.length} signage points">
-    ${g}${bars}${labels}${hits}<text x="${x0}" y="${H - 4}">${mins} min ago</text><text x="${W - R}" y="${H - 4}" text-anchor="end">now</text></svg>`;
+  setHtml(el, `<svg class="chart" width="${W}" height="${H}" role="img" aria-label="Plots passing the filter for each of the last ${sps.length} signage points">
+    ${g}${bars}${labels}${hits}<text x="${x0}" y="${H - 4}">${mins} min ago</text><text x="${W - R}" y="${H - 4}" text-anchor="end">now</text></svg>`);
   const pass = T.count ? T.passed / T.count : 0, expected = state.farm?.expected_pass;
   const lookups = sps.map((s) => s.s);
-  $("sp-stats").innerHTML = `
+  setHtml($("sp-stats"), `
     <div><dt>Passed filter</dt><dd>${(pass * 100).toFixed(1)}%</dd>${passMeter(pass, expected, T.count)}</div>
     <div><dt><span class="d" style="color:var(--v1)">◆</span>v1 proofs</dt><dd>${fmt(T.v1 ?? T.proofs)}</dd></div>
     <div><dt><span class="d" style="color:var(--v2)">◆</span>v2 qualities</dt><dd>${fmt(T.v2 ?? 0)}</dd></div>
-    <div><dt>Lookup time</dt><dd>${ms(T.avg_s)}<small>avg</small> ${ms(T.max_s)}<small>max</small></dd>${lookupStrip(lookups, T.avg_s)}</div>`;
+    <div><dt>Lookup time</dt><dd>${ms(T.avg_s)}<small>avg</small> ${ms(T.max_s)}<small>max</small></dd>${lookupStrip(lookups, T.avg_s)}</div>`);
 }
 const ms = (sec) => sec >= 1 ? `${sec.toFixed(1)} s` : `${(sec * 1000).toFixed(sec < 0.01 ? 1 : 0)} ms`;
 
@@ -510,14 +549,14 @@ function renderFeed() {
   const note = h && n ? `Proofs aren't listed and win times are approximate while Chia logs at ${esc(h)}.`
     : h ? `Proofs aren't listed while the harvester logs at ${esc(h)}.`
     : n ? `Win times are approximate while the full node logs at ${esc(n)}.` : "";
-  $("feed").innerHTML = (note ? `<li class="quiet">${note}</li>` : "") + (ev.length ? ev.map((e) => {
+  setHtml($("feed"), (note ? `<li class="quiet">${note}</li>` : "") + (ev.length ? ev.map((e) => {
     let what;
     if (e.kind === "win") what = `<span class="win">${esc(e.text)}</span>`;
     else if (e.kind === "proof") what = `Found ${esc(e.text)}`;
     else if (e.kind === "warning") what = `<span class="warn">▲ Warning</span> <span class="msg">${esc(e.text)}</span>`;
     else what = `<span class="crit">✕ Error</span> <span class="msg">${esc(e.text)}</span>`;
     return `<li><time>${e.t ? clock(e.t) : ""}</time><span>${what}</span></li>`;
-  }).join("") : `<li><time></time><span class="msg">${h ? "No warnings yet." : "No proofs or warnings yet."}</span></li>`);
+  }).join("") : `<li><time></time><span class="msg">${h ? "No warnings yet." : "No proofs or warnings yet."}</span></li>`));
 }
 /* ---------- confetti ---------- */
 const toggle = $("confetti-toggle");
@@ -568,7 +607,7 @@ function checkForWin() {
 /* ---------- plotting ---------- */
 function renderPlotting() {
   const P = state.plotting;
-  if (!P) { $("plotting").innerHTML = ""; return; }
+  if (!P) { setHtml($("plotting"), ""); return; }
   const now = state.now;
   const jobs = P.jobs.map((j) => {
     const segs = Array.from({ length: j.total }, (_, i) => `<i class="${i < j.done ? "done" : i === j.done ? "now" : ""}"></i>`).join("");
@@ -581,9 +620,9 @@ function renderPlotting() {
   }).join("");
   const d = P.on_disk;
   const waiting = P.not_loaded ? `<p class="warn">▲ ${P.not_loaded} finished plot${P.not_loaded === 1 ? " is" : "s are"} waiting for the harvester to load ${P.not_loaded === 1 ? "it" : "them"}. It rescans every couple of minutes.</p>` : "";
-  if (!P.jobs.length && !P.not_loaded) { $("plotting").innerHTML = ""; return; }
-  $("plotting").innerHTML = `<div class="head"><h2>Plotting</h2><span class="key">${fmt(d.v1)} v1 and ${fmt(d.v2)} v2 plots on disk</span></div>
-    ${jobs || `<p class="empty">No plots being created right now.</p>`}${waiting}`;
+  if (!P.jobs.length && !P.not_loaded) { setHtml($("plotting"), ""); return; }
+  setHtml($("plotting"), `<div class="head"><h2>Plotting</h2><span class="key">${fmt(d.v1)} v1 and ${fmt(d.v2)} v2 plots on disk</span></div>
+    ${jobs || `<p class="empty">No plots being created right now.</p>`}${waiting}`);
 }
 
 /* ---------- plot strength ---------- */
@@ -615,8 +654,9 @@ function renderStrength() {
       <td>${fmt(r.checks)}${locked}</td>${vsExpected(r.checks, r.passes, r.expected, 1)}${vsExpected(r.checks, r.proofs, exp, 2)}${perDay}
       ${vsExpected(r.checks, r.wins_since ?? r.wins, exp, 2, allTime)}</tr>`;
   }).join("");
-  $("strength").innerHTML = `<table><thead><tr><th>Plots</th><th>Count</th><th>Status</th><th>Filter now</th><th>Plot checks</th>
-    <th>Passed filter</th><th>Proofs</th><th>Proofs per GB-day</th><th>Wins</th></tr></thead><tbody>${rows}</tbody></table>`;
+  if (views.strength === "chart") renderStrengthCharts(S);
+  else setHtml($("strength"), `<table><thead><tr><th>Plots</th><th>Count</th><th>Status</th><th>Filter now</th><th>Plot checks</th>
+    <th>Passed filter</th><th>Proofs</th><th>Proofs per GB-day</th><th>Wins</th></tr></thead><tbody>${rows}</tbody></table>`);
 
   const C = S.check;
   let check;
@@ -630,7 +670,7 @@ function renderStrength() {
   } else {
     check = `<p class="note">Filter passes are checked against the harvester's count once a full sub-slot (about 10 minutes) has been seen.</p>`;
   }
-  $("strength-notes").innerHTML = check;
+  setHtml($("strength-notes"), check);
 }
 
 /* ---------- peers ---------- */
@@ -659,7 +699,7 @@ function renderPeers() {
   $("peers-key").textContent = peers.length
     ? `${fmt(peers.length)} connection${peers.length === 1 ? "" : "s"}: ` + Object.entries(counts).map(([t, n]) => `${n} ${t}${n === 1 ? "" : "s"}`).join(", ")
     : "";
-  if (!peers.length) { $("peers").innerHTML = `<p class="empty">${state.services.node ? "No connections yet." : "The full node isn't running."}</p>`; return; }
+  if (!peers.length) { setHtml($("peers"), `<p class="empty">${state.services.node ? "No connections yet." : "The full node isn't running."}</p>`); return; }
   const ours = state.node?.height;
   const live = new Set();
   const rows = peers.map((p) => {
@@ -672,15 +712,217 @@ function renderPeers() {
       <td>${bytesStr(p.written)}${rateStr(rate?.up)}</td><td>${bytesStr(p.read)}${rateStr(rate?.down)}</td><td>${since(p.since)}</td></tr>`;
   }).join("");
   for (const key of peerSamples.keys()) if (!live.has(key)) peerSamples.delete(key);
-  $("peers").innerHTML = `<table><thead><tr><th>IP</th><th>Type</th><th>Height</th><th>Uploaded</th><th>Downloaded</th><th>Connected for</th></tr></thead>
-    <tbody>${rows}</tbody></table>`;
+  if (views.peers === "chart") renderPeerCharts(peers);
+  else setHtml($("peers"), `<table><thead><tr><th>IP</th><th>Type</th><th>Height</th><th>Uploaded</th><th>Downloaded</th><th>Connected for</th></tr></thead>
+    <tbody>${rows}</tbody></table>`);
 }
+
+/* ---------- chart views ---------- */
+// Table or chart for the strength and peer panels, remembered per browser.
+const views = { strength: "table", peers: "table" };
+try { Object.assign(views, JSON.parse(localStorage.getItem("views") || "{}")); } catch {}
+function syncViews() {
+  for (const b of document.querySelectorAll("[data-view]")) {
+    const [section, view] = b.dataset.view.split(":");
+    b.setAttribute("aria-pressed", String(views[section] === view));
+  }
+}
+syncViews();
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest?.("[data-view]");
+  if (!b) return;
+  const [section, view] = b.dataset.view.split(":");
+  views[section] = view;
+  try { localStorage.setItem("views", JSON.stringify(views)); } catch {}
+  syncViews();
+  render();
+});
+// Width of one chart in a grid of `cols` (one column below 860px, as .charts lays them out).
+const chartWidth = (el, cols) => {
+  const w = el.clientWidth || 900;
+  return cols > 1 && w > 860 ? (w - 32 * (cols - 1)) / cols : w;
+};
+// Round axis steps: 1, 2 or 5 times a power of ten, about `n` of them up to `max`.
+function niceStep(max, n = 4) {
+  const raw = max / n, p = 10 ** Math.floor(Math.log10(raw || 1)), m = raw / p;
+  return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p;
+}
+const clsColor = (cls) => cls === "v1" ? "var(--v1)" : "var(--v2)";
+const clsName = (cls) => cls === "v1" ? "v1" : `Strength ${cls.slice(1)}`;
+
+// One row per checked plot class: the actual count against expected on a shared 0-200% scale,
+// over the range a Poisson count lands in 95% of the time (2 sigma).
+function ratioPanel(title, rows, get, W) {
+  const RH = 30, T = 4, B = 22, LW = 82, VW = 92, x0 = LW, x1 = W - VW, MAX = 2;
+  const x = (r) => x0 + Math.min(r, MAX) / MAX * (x1 - x0);
+  const H = T + rows.length * RH + B;
+  let grid = "", marks = "";
+  for (const r of [0, 0.5, 1, 1.5, 2]) {
+    grid += `<line x1="${x(r)}" x2="${x(r)}" y1="${T}" y2="${H - B}" stroke="${r === 1 ? "var(--ink-3)" : "var(--faint)"}"/>`;
+    grid += `<text x="${x(r)}" y="${H - 6}" text-anchor="middle">${r * 100}%</text>`;
+  }
+  rows.forEach((row, i) => {
+    const [actual, expected] = get(row), cy = T + i * RH + RH / 2;
+    marks += `<text class="lbl" x="0" y="${cy + 4}">${clsName(row.cls)}</text>`;
+    if (!(expected > 0)) { marks += `<text x="${x0}" y="${cy + 4}">none expected yet</text>`; return; }
+    const sd = Math.sqrt(expected), lo = Math.max(0, (expected - 2 * sd) / expected), hi = (expected + 2 * sd) / expected;
+    const ratio = actual / expected, off = expected >= 20 && Math.abs(ratio - 1) > 3 / sd;
+    marks += `<rect x="${x(lo)}" y="${cy - 7}" width="${Math.max(2, x(hi) - x(lo))}" height="14" rx="3" fill="var(--ink-3)" fill-opacity=".18"/>`;
+    marks += ratio > MAX
+      ? `<path d="M${x(MAX) - 6},${cy - 6} l8,6 l-8,6 z" fill="${clsColor(row.cls)}" stroke="var(--paper)" stroke-width="2"/>`
+      : `<circle cx="${x(ratio)}" cy="${cy}" r="5.5" fill="${clsColor(row.cls)}" stroke="var(--paper)" stroke-width="2"/>`;
+    marks += `<text class="${off ? "behind" : "val"}" x="${W}" y="${cy + 4}" text-anchor="end">${fmt(actual)}<tspan fill="var(--ink-3)" font-weight="400"> of ${expected < 10 ? expected.toFixed(1) : fmt(Math.round(expected))}</tspan></text>`;
+    const tip = `${fmt(actual)} of ${expected.toFixed(expected < 10 ? 2 : 1)} expected (${Math.round(ratio * 100)}%)\nLikely range ${Math.round(lo * 100)}% to ${Math.round(hi * 100)}%${off ? "\nMore than 3σ off expected" : ""}`;
+    marks += `<rect x="0" y="${cy - RH / 2}" width="${W}" height="${RH}" fill="transparent" data-tip-title="${esc(`${clsName(row.cls)}: ${title}`)}" data-tip="${esc(tip)}"/>`;
+  });
+  return `<div><h3>${title}</h3><svg width="${W}" height="${H}" role="img" aria-label="${esc(title)}, actual against expected per plot strength">${grid}${marks}</svg></div>`;
+}
+
+// A column with a 4px rounded top, square at the baseline.
+function column(cx, bw, yTop, yBase, fill) {
+  const h = yBase - yTop, r = Math.min(4, h, bw / 2);
+  return `<path d="M${cx - bw / 2},${yBase} v${-(h - r)} q0,${-r} ${r},${-r} h${bw - 2 * r} q${r},0 ${r},${r} v${h - r} z" fill="${fill}"/>`;
+}
+
+// Proofs per GB-day for every class, locked ones included, with the expected level and its 2 sigma range.
+function perGbDayPanel(S, W) {
+  const H = 210, T = 26, B = 40;
+  const vals = S.rows.map((r) => {
+    const e = r.expected_proofs ?? 0, f = r.gb_sps > 0 ? S.sps_per_day / r.gb_sps : 0;
+    return { r, actual: r.proofs * f, expected: e * f, hi: (e + 2 * Math.sqrt(e)) * f, lo: Math.max(0, e - 2 * Math.sqrt(e)) * f };
+  });
+  const top = Math.max(0.01, ...vals.map((v) => Math.max(v.actual, v.hi)));
+  const step = niceStep(top), topV = Math.ceil(top / step) * step;
+  const y = (v) => T + (H - T - B) * (1 - v / topV);
+  const slot = W / vals.length, bw = Math.min(24, slot * 0.5);
+  let g = "", marks = "";
+  for (let v = 0; v <= topV + step / 2; v += step) {
+    g += `<line x1="0" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="${v ? "var(--faint)" : "var(--rule)"}"/>`;
+    if (v) g += `<text x="0" y="${y(v) - 4}">${+v.toFixed(3)}</text>`;
+  }
+  vals.forEach((v, i) => {
+    const cx = slot * (i + 0.5), r = v.r;
+    marks += `<text class="lbl" x="${cx}" y="${H - B + 18}" text-anchor="middle">${r.cls === "v1" ? "v1" : `s${r.cls.slice(1)}`}</text>`;
+    if (!r.checks) {
+      if (slot >= 84) marks += `<text x="${cx}" y="${H - B + 33}" text-anchor="middle">${r.state === "locked" ? `from ${fmt(r.unlock)}` : "no checks"}</text>`;
+      marks += `<rect x="${cx - slot / 2}" y="${T}" width="${slot}" height="${H - T}" fill="transparent" data-tip-title="${esc(clsName(r.cls))}" data-tip="${esc(r.state === "locked" ? `Locked until block ${fmt(r.unlock)}` : "Not checked yet")}"/>`;
+      return;
+    }
+    marks += `<rect x="${cx - bw / 2 - 6}" y="${y(v.hi)}" width="${bw + 12}" height="${Math.max(2, y(v.lo) - y(v.hi))}" rx="3" fill="var(--ink-3)" fill-opacity=".16"/>`;
+    if (v.actual > 0) marks += column(cx, bw, y(v.actual), y(0), clsColor(r.cls));
+    marks += `<line x1="${cx - bw / 2 - 6}" x2="${cx + bw / 2 + 6}" y1="${y(v.expected)}" y2="${y(v.expected)}" stroke="var(--ink)" stroke-width="2"/>`;
+    marks += `<text class="val" x="${cx}" y="${Math.min(y(v.actual), y(v.hi)) - 6}" text-anchor="middle">${v.actual.toFixed(2)}</text>`;
+    const tip = `${v.actual.toFixed(3)} proofs per GB-day\nExpected ${v.expected.toFixed(3)}, likely ${v.lo.toFixed(3)} to ${v.hi.toFixed(3)}\n${fmt(r.proofs)} proofs from ${fmt(r.plots)} plots (${bytesStr(r.gb * 1e9)})`;
+    marks += `<rect x="${cx - slot / 2}" y="${T}" width="${slot}" height="${H - T}" fill="transparent" data-tip-title="${esc(clsName(r.cls))}" data-tip="${esc(tip)}"/>`;
+  });
+  return `<div class="wide"><h3>Proofs per GB-day, which should stay level across strengths</h3>
+    <svg width="${W}" height="${H}" role="img" aria-label="Proofs per GB-day for each plot strength against expected">${g}${marks}</svg></div>`;
+}
+
+function renderStrengthCharts(S) {
+  const el = $("strength"), rows = S.rows.filter((r) => r.checks);
+  if (!rows.length) { setHtml(el, `<p class="empty">No plots have been checked against a signage point yet.</p>`); return; }
+  const W = chartWidth(el, 3), full = chartWidth(el, 1);
+  setHtml(el, `<div class="legend"><span><i class="dot" style="background:var(--v2)"></i>v2</span><span><i class="dot" style="background:var(--v1)"></i>v1</span>
+      <span><i class="tick"></i>Expected (100%)</span><span><i class="band"></i>Likely range (95%)</span></div>
+    <div class="charts">
+      ${ratioPanel("Passed filter", rows, (r) => [r.passes, r.expected], W)}
+      ${ratioPanel("Proofs", rows, (r) => [r.proofs, r.expected_proofs ?? 0], W)}
+      ${ratioPanel("Wins", rows, (r) => [r.wins_since ?? r.wins, r.expected_proofs ?? 0], W)}
+      ${perGbDayPanel(S, full)}
+    </div>`);
+}
+
+// Traffic with full node peers over the last two hours, as rates per 30 s bin, with a crosshair readout.
+function trafficPanel(W) {
+  const tr = state.traffic || [];
+  if (tr.length < 2) return `<div class="wide"><h3>Traffic with full nodes</h3><p class="empty">Traffic shows here after a minute or so.</p></div>`;
+  const H = 200, T = 14, B = 22, R = 76;
+  const pts = tr.map((b) => ({ t: b.t + b.s / 2, down: b.down / b.s, up: b.up / b.s, peers: b.peers }));
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t, x = (t) => (t - t0) / (t1 - t0 || 1) * (W - R);
+  const top = Math.max(1, ...pts.map((p) => Math.max(p.down, p.up)));
+  // Steps in whole KiB or MiB, so the axis reads 1, 2, 3 KiB/s rather than 1000 B/s, 2.0 KiB/s.
+  const unit = 1024 ** Math.min(2, Math.floor(Math.log(top) / Math.log(1024)));
+  const step = niceStep(top / unit) * unit, topV = Math.ceil(top / step) * step;
+  const y = (v) => T + (H - T - B) * (1 - v / topV);
+  let g = "", ticks = "";
+  for (let v = 0; v <= topV + step / 2; v += step) {
+    g += `<line x1="0" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="${v ? "var(--faint)" : "var(--rule)"}"/>`;
+    if (v) ticks += `<text class="halo" x="0" y="${y(v) - 4}">${+(v / unit).toFixed(1)} ${["B", "KiB", "MiB"][Math.round(Math.log(unit) / Math.log(1024))]}/s</text>`;
+  }
+  const line = (k) => pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p[k]).toFixed(1)}`).join(" ");
+  const area = `${line("down")} L${x(t1)},${y(0)} L${x(t0)},${y(0)} z`;
+  const last = pts[pts.length - 1];
+  // End labels, pushed apart only as far as they need not to overlap.
+  let yd = y(last.down), yu = y(last.up);
+  if (Math.abs(yd - yu) < 15) { const mid = (yd + yu) / 2, s = yd >= yu ? 1 : -1; yd = mid + 7.5 * s; yu = mid - 7.5 * s; }
+  const ends = `<circle cx="${x(t1)}" cy="${y(last.down)}" r="4" fill="var(--down)" stroke="var(--paper)" stroke-width="2"/>
+    <circle cx="${x(t1)}" cy="${y(last.up)}" r="4" fill="var(--up)" stroke="var(--paper)" stroke-width="2"/>
+    <text class="val" x="${x(t1) + 10}" y="${yd + 4}">${bytesStr(last.down)}/s</text><text class="val" x="${x(t1) + 10}" y="${yu + 4}">${bytesStr(last.up)}/s</text>`;
+  const half = (W - R) / (pts.length - 1) / 2;
+  const hits = pts.map((p) => `<rect class="hit" x="${x(p.t) - half}" y="0" width="${half * 2}" height="${H - B}" fill="transparent" data-x="${x(p.t)}"
+    data-tip-title="${clock(p.t)}" data-tip="${esc(`${bytesStr(p.down)}/s down\n${bytesStr(p.up)}/s up\n${p.peers} full node peers`)}"/>`).join("");
+  const mins = Math.round((t1 - t0) / 60);
+  return `<div class="wide"><h3>Traffic with full nodes</h3>
+    <div class="legend"><span><i class="line" style="background:var(--down)"></i>Download</span><span><i class="line" style="background:var(--up)"></i>Upload</span></div>
+    <svg class="traffic" width="${W}" height="${H}" role="img" aria-label="Download and upload rates with full node peers over the last ${mins} minutes">
+      ${g}<path d="${area}" fill="var(--down)" fill-opacity=".1"/>
+      <path d="${line("down")}" fill="none" stroke="var(--down)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="${line("up")}" fill="none" stroke="var(--up)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+      <line class="cross" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="var(--ink-3)" visibility="hidden"/>
+      ${ticks}${ends}<text x="0" y="${H - 4}">${mins} min ago</text><text x="${W - R}" y="${H - 4}" text-anchor="end">now</text>${hits}</svg></div>`;
+}
+
+// A bar from x0 growing right (dir 1) or left (dir -1), its far end rounded 4px.
+function hbar(x0, w, dir, fill) {
+  if (!w) return "";
+  const r = Math.min(4, w), d = dir;
+  return `<path d="M${x0},-6 h${d * (w - r)} q${d * r},0 ${d * r},${r} v${12 - 2 * r} q0,${r} ${-d * r},${r} h${-d * (w - r)} z" fill="${fill}"/>`;
+}
+// Every connection's total upload (left) and download (right) on one shared scale, biggest first.
+function peerBarsPanel(peers, W) {
+  const RH = 26, LW = Math.min(170, W * 0.3), mid = W / 2, half = (W - LW) / 2 - 64;
+  const max = Math.max(1, ...peers.map((p) => Math.max(p.read, p.written)));
+  const len = (b) => b > 0 ? Math.max(2, b / max * half) : 0;
+  const ours = state.node?.height;
+  const sorted = [...peers].sort((a, b) => (b.read + b.written) - (a.read + a.written));
+  const rows = sorted.map((p, i) => {
+    const rate = peerRates(p), lag = p.height != null && ours != null ? ours - p.height : 0;
+    const host = p.host.includes(":") ? `[${p.host}]` : p.host;
+    const left = mid - LW / 2, right = mid + LW / 2, wu = len(p.written), wd = len(p.read);
+    const tip = `${p.type}${p.height != null ? `, at ${fmt(p.height)}${lag > 3 ? ` (${fmt(lag)} behind)` : ""}` : ""}\nUploaded ${bytesStr(p.written)}${rate ? `, ${bytesStr(rate.up)}/s now` : ""}\nDownloaded ${bytesStr(p.read)}${rate ? `, ${bytesStr(rate.down)}/s now` : ""}\nConnected for ${since(p.since)}`;
+    return `<g transform="translate(0,${i * RH + RH / 2})">
+      <text class="${lag > 3 ? "behind" : "lbl"}" x="${mid}" y="4" text-anchor="middle">${esc(host.length > 24 ? host.slice(0, 22) + "…" : host)}</text>
+      ${hbar(left, wu, -1, "var(--up)")}${hbar(right, wd, 1, "var(--down)")}
+      <text x="${left - wu - 6}" y="4" text-anchor="end">${bytesStr(p.written)}</text><text x="${right + wd + 6}" y="4">${bytesStr(p.read)}</text>
+      <rect x="0" y="${-RH / 2}" width="${W}" height="${RH}" fill="transparent" data-tip-title="${esc(host + (p.port ? `:${p.port}` : ""))}" data-tip="${esc(tip)}"/></g>`;
+  }).join("");
+  return `<div class="wide"><h3>Total per connection</h3>
+    <div class="legend"><span><i class="bar" style="background:var(--up)"></i>Uploaded</span><span><i class="bar" style="background:var(--down)"></i>Downloaded</span></div>
+    <svg width="${W}" height="${sorted.length * RH}" role="img" aria-label="Bytes uploaded and downloaded per connection">${rows}</svg></div>`;
+}
+
+function renderPeerCharts(peers) {
+  const el = $("peers"), W = chartWidth(el, 1);
+  // Separate slots, so the traffic chart is only rebuilt when a new bin arrives, not with every byte count.
+  if (!el.querySelector("#peer-traffic")) setHtml(el, `<div class="charts"><div class="slot" id="peer-traffic"></div><div class="slot" id="peer-bars"></div></div>`);
+  setHtml($("peer-traffic"), trafficPanel(W));
+  setHtml($("peer-bars"), peerBarsPanel(peers, W));
+}
+// The traffic chart's crosshair follows the hovered bin.
+document.addEventListener("mousemove", (ev) => {
+  const hit = ev.target.closest?.("svg.traffic .hit");
+  for (const c of document.querySelectorAll("svg.traffic .cross")) {
+    if (hit && c.closest("svg") === hit.closest("svg")) { c.setAttribute("x1", hit.dataset.x); c.setAttribute("x2", hit.dataset.x); c.setAttribute("visibility", "visible"); }
+    else c.setAttribute("visibility", "hidden");
+  }
+});
 
 function renderHarvesters() {
   const hs = state.harvesters || [];
   const slow = hs.reduce((n, h) => n + h.slow, 0);
   $("harvesters-key").textContent = hs.length ? `${fmt(hs.length)} connected${slow ? ` · ${fmt(slow)} lookup${slow === 1 ? "" : "s"} over 8 s` : ""}` : "";
-  if (!hs.length) { $("harvesters").innerHTML = `<p class="empty">${state.services.farmer ? "No harvesters connected to the farmer." : "The farmer isn't running."}</p>`; return; }
+  if (!hs.length) { setHtml($("harvesters"), `<p class="empty">${state.services.farmer ? "No harvesters connected to the farmer." : "The farmer isn't running."}</p>`); return; }
   const note = state.feed ? "" : `<p class="note">Lookups aren't shown: the dashboard reads them from the Chia daemon, which isn't reachable. Start Chia with <code>chia start farmer</code> to run it.</p>`;
   const rows = hs.map((h) => {
     const name = `${esc(h.host.includes(":") ? `[${h.host}]` : h.host)}${h.local ? ` <span class="sub">this machine</span>` : ""}`;
@@ -690,8 +932,8 @@ function renderHarvesters() {
       <td class="${h.slow ? "behind" : ""}">${ms(h.avg_s)} <span class="sub">avg</span> ${ms(h.max_s)} <span class="sub">max</span>${h.slow ? ` <span class="sub">(${fmt(h.slow)} over 8 s)</span>` : ""}</td>
       <td>${since(h.last_t)}${state.now - h.last_t >= 60 ? " ago" : ""}</td></tr>`;
   }).join("");
-  $("harvesters").innerHTML = `${note}<table><thead><tr><th>Harvester</th><th>Plots</th><th>Signage points</th><th>Passed per SP</th><th>Lookup time</th><th>Last report</th></tr></thead>
-    <tbody>${rows}</tbody></table>`;
+  setHtml($("harvesters"), `${note}<table><thead><tr><th>Harvester</th><th>Plots</th><th>Signage points</th><th>Passed per SP</th><th>Lookup time</th><th>Last report</th></tr></thead>
+    <tbody>${rows}</tbody></table>`);
 }
 
 /* ---------- browser tab: a status favicon, and a title that's quiet until something changes ---------- */
