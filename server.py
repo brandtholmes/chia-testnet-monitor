@@ -9,6 +9,7 @@ Run it with the chia-blockchain venv active and CHIA_ROOT pointing at your testn
 from __future__ import annotations
 
 import argparse
+import hashlib
 import itertools
 import json
 import os
@@ -110,6 +111,18 @@ def rpc(service: str, endpoint: str, payload: dict | None = None) -> dict | None
     except (OSError, ValueError):
         return None
     return body if body.get("success") else None
+
+
+def _local_harvester_id() -> str | None:
+    """Node id of the harvester on this machine, as the farmer knows it: the SHA-256 of its certificate."""
+    try:
+        pem = (ROOT / "config/ssl/harvester/private_harvester.crt").read_text()
+    except OSError:
+        return None
+    return "0x" + hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest()
+
+
+LOCAL_HARVESTER = _local_harvester_id()
 
 
 def log_level(service: str) -> str:
@@ -237,8 +250,9 @@ class StrengthStats:
     """Filter passes, proofs and wins per plot strength, to check that strength behaves as designed.
 
     The harvester only logs totals per signage point, so every plot's filter result is recomputed here with the
-    same functions and gating the harvester uses (chia/harvester/harvester_api.py). As a check, our totals are
-    compared with the harvester's log for each finished sub-slot. Counts are saved to STATS_PATH across restarts.
+    same functions and gating the harvester uses (chia/harvester/harvester_api.py). As a check, our totals for
+    this machine's harvester are compared with its log for each finished sub-slot; remote harvesters' logs
+    aren't readable here. Counts are saved to STATS_PATH across restarts.
     """
 
     def __init__(self) -> None:
@@ -369,7 +383,8 @@ class StrengthStats:
             # passes or fails as one, with one proof per plot in it.
             c["expected_proofs"] += 2.0 ** -bits * p["count"] * self._eligible_chance(p, last_tx, difficulty, sp_interval_iters)
             c["passes"] += passed
-            passes += passed
+            # Only this machine's harvester log is read, so the check counts only its plots.
+            passes += passed and p["local"]
         prefix = challenge[:10]
         self.current_prefix = prefix
         o = self.ours.setdefault(prefix, [0, 0, True])
@@ -454,6 +469,7 @@ def plots_for_stats(plot_list: dict | None) -> list[dict]:
             "param": PlotParam.make_v1(p["size"]) if s is None else PlotParam.make_v2(uint16(0), uint8(int(p.get("meta_group") or 0)), uint8(s)),
             "count": plot_count(p),
             "gb": p["file_size"] / 1e9,
+            "local": p["local"],
         })
     return out
 
@@ -493,6 +509,7 @@ class Collector:
         self.log_levels: dict[str, str] = {}
         self.last_level_check = 0.0
         self.our_ph: str | None = None
+        self.harvester_plots: dict[str, tuple[float, list[dict]]] = {}  # node id -> (last sync time, plots)
         self.started = time.time()
 
     # ---- blocks -------------------------------------------------------
@@ -638,6 +655,37 @@ class Collector:
             events.append({"t": t, "kind": "win", "text": f"Won block {b['h']:,} with a {b['kind']} plot{strength_note}"})
         return events
 
+    # ---- plots --------------------------------------------------------
+    def _plot_list(self, harvesters: dict | None) -> dict | None:
+        """Plots of every harvester connected to the farmer, each marked local or not. The farmer has them from
+        plot sync, and they only change when a sync finishes, so each harvester's list is fetched again only then.
+        Without the farmer, the harvester on this machine is asked directly."""
+        if harvesters is None:
+            local = rpc("harvester", "get_plots")
+            return {"plots": [{**p, "local": True} for p in local["plots"]]} if local else None
+        plots: list[dict] = []
+        cache = {}
+        for h in harvesters["harvesters"]:
+            node_id, synced = h["connection"]["node_id"], h["last_sync_time"]
+            cached = self.harvester_plots.get(node_id)
+            if cached is None or cached[0] != synced:
+                fetched: list[dict] = []
+                page, page_count = 0, 1
+                while page < page_count:
+                    r = rpc("farmer", "get_harvester_plots_valid", {"node_id": node_id, "page": page, "page_size": 1000})
+                    if r is None:  # disconnected meanwhile
+                        break
+                    fetched += r["plots"]
+                    page, page_count = page + 1, r["page_count"]
+                else:
+                    local = node_id == LOCAL_HARVESTER
+                    cached = (synced, [{**p, "local": local} for p in fetched])
+            if cached is not None:
+                cache[node_id] = cached
+                plots += cached[1]
+        self.harvester_plots = cache
+        return {"plots": plots}
+
     # ---- main loop ----------------------------------------------------
     def tick(self) -> None:
         if self.our_ph is None:
@@ -651,7 +699,7 @@ class Collector:
         conns = rpc("full_node", "get_connections")
         harvesters = rpc("farmer", "get_harvesters_summary")
         farmer_conns = rpc("farmer", "get_connections")
-        plot_list = rpc("harvester", "get_plots")
+        plot_list = self._plot_list(harvesters)
         balance = rpc("wallet", "get_wallet_balance", {"wallet_id": 1})
         wsync = rpc("wallet", "get_sync_status")
         wheight = rpc("wallet", "get_height_info")
@@ -801,7 +849,7 @@ class Collector:
             "started": self.started,
             "log_levels": self.log_levels,
             "strength": strength_snapshot,
-            "plotting": plotting_status({Path(p["filename"]).name for p in plot_list["plots"]} if plot_list else None),
+            "plotting": plotting_status({Path(p["filename"]).name for p in plot_list["plots"] if p["local"]} if plot_list else None),
         }
         with self.lock:
             self.snapshot = snapshot

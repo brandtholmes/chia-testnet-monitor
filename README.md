@@ -101,6 +101,10 @@ installed Chia app or `~\.chia\mainnet`. `Get-Help .\pos2.ps1 -Detailed` lists t
 
 Only the full node and farmer have to be running; the wallet, harvester and solver show up when they are.
 
+Remote harvesters count too: the plot list comes from the farmer, so plot totals, the v1/v2 split and the
+plot strength panel cover every harvester connected to it. Lookup times and the check against the
+harvester's log only cover the harvester on this machine, since only its log is here.
+
 ## Good to know
 
 - It only reads. It never sends a transaction or changes your config.
