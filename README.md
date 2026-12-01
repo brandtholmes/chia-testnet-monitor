@@ -96,14 +96,18 @@ installed Chia app or `~\.chia\mainnet`. `Get-Help .\pos2.ps1 -Detailed` lists t
 ## What it reads
 
 - The full node, farmer, harvester and wallet RPCs, using the certificates in your `CHIA_ROOT`.
+- The Chia daemon's event stream, for every harvester's per-signage-point reports.
 - `log/debug.log`, for signage points, proofs, warnings and errors. Set the log level to INFO
   (`chia configure --set-log-level INFO`) or the signage-point chart stays empty.
 
 Only the full node and farmer have to be running; the wallet, harvester and solver show up when they are.
 
 Remote harvesters count too: the plot list comes from the farmer, so plot totals, the v1/v2 split and the
-plot strength panel cover every harvester connected to it. Lookup times and the check against the
-harvester's log only cover the harvester on this machine, since only its log is here.
+plot strength panel cover every harvester connected to it. The Harvesters panel shows each one's lookup
+times and filter passes, from the reports every harvester sends the farmer after each signage point. The
+dashboard reads those from the Chia daemon (as the GUI does), subscribed as a monitoring tool: it only
+listens, and nothing on the harvesters changes. The daemon runs when Chia is started with `chia start`.
+Without it, lookups come from this machine's harvester log only.
 
 ## Good to know
 

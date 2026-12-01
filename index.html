@@ -154,16 +154,19 @@ th:last-child, td:last-child { text-align: right; padding-right: 0; }
 
 /* Plot strength: filter passes, proofs and wins per strength */
 .strength { padding: 16px 0 40px; }
-.strength .scroll, .peers .scroll { overflow-x: auto; }
-.strength .sub, .peers .sub { color: var(--ink-3); }
+.strength .scroll, .harvesters .scroll, .peers .scroll { overflow-x: auto; }
+.strength .sub, .harvesters .sub, .peers .sub { color: var(--ink-3); }
 .strength td.off { color: var(--warn); }
 .strength .note { color: var(--ink-2); font-size: 14px; margin-top: 12px; max-width: 760px; }
 .strength .note.warn { color: var(--warn); font-weight: 600; }
 .strength .note.ok::before { content: "✓ "; color: var(--v2); font-weight: 700; }
 
 /* Peers: every connection the full node has, full nodes first */
+.harvesters { padding: 16px 0 40px; }
+.harvesters .note { color: var(--ink-2); font-size: 14px; margin-bottom: 12px; max-width: 760px; }
+.harvesters code { font: 450 13px ui-monospace, "SF Mono", Menlo, monospace; }
 .peers { padding: 16px 0 64px; }
-.peers td.behind { color: var(--warn); }
+.harvesters td.behind, .peers td.behind { color: var(--warn); }
 
 #tip { position: fixed; z-index: 10; pointer-events: none; background: var(--ink); color: var(--paper); border-radius: 6px; padding: 7px 10px; font-size: 13px; line-height: 1.4; white-space: pre-line; max-width: 260px; opacity: 0; }
 #tip b { display: block; font-weight: 650; }
@@ -218,6 +221,10 @@ th:last-child, td:last-child { text-align: right; padding-right: 0; }
     <div class="head"><h2 id="strength-h" data-tip-title="Plot strength" data-tip="Each step up in strength should halve how often a plot passes the filter and make each pass twice as likely to find a proof, so proofs and wins per GB-day should stay level across strengths. Plots above the maximum strength are skipped until their block.&#10;&#10;Expected proofs use the chance that a passing plot's proof beats the signage point interval at the difficulty of the time, as the harvester works it out. Each such proof should make a block, so expected wins are the same number; wins fall short if the solver is slow or a block is orphaned. Wins include any won while the monitor was down.">Plot strength</h2><span class="key" id="strength-key"></span></div>
     <div class="scroll" id="strength"></div>
     <div id="strength-notes"></div>
+  </section>
+  <section class="harvesters" aria-labelledby="harvesters-h">
+    <div class="head"><h2 id="harvesters-h" data-tip-title="Harvesters" data-tip="Every harvester connected to the farmer. Each one reports to the farmer after every signage point: how many plots passed the filter, the proofs found and how long the lookup took. The dashboard reads those reports through the Chia daemon, so remote harvesters show here too, counted from when the dashboard started.">Harvesters</h2><span class="key" id="harvesters-key"></span></div>
+    <div class="scroll" id="harvesters"></div>
   </section>
   <section class="peers" aria-labelledby="peers-h">
     <div class="head"><h2 id="peers-h">Peers</h2><span class="key" id="peers-key"></span></div>
@@ -615,10 +622,10 @@ function renderStrength() {
   let check;
   if (C.mismatch_count) {
     const m = C.mismatches[C.mismatches.length - 1];
-    check = `<p class="note warn">▲ Filter counts differ from the harvester's in ${fmt(C.mismatch_count)} of ${fmt(C.compared)} sub-slots (latest ${esc(m.challenge)}: ${m.ours} here, ${m.harvester} from the harvester). The pass counts above may be off.</p>`;
+    check = `<p class="note warn">▲ Filter counts differ from a harvester's ${fmt(C.mismatch_count)} time${C.mismatch_count === 1 ? "" : "s"} in ${fmt(C.compared)} sub-slots (latest ${esc(m.challenge)}: ${m.ours} here, ${m.harvester} from ${m.local ? "this machine's harvester" : "a remote harvester"}). The pass counts above may be off.</p>`;
   } else if (C.compared) {
-    check = `<p class="note ok">Filter passes match the harvester's own count in all ${fmt(C.compared)} finished sub-slot${C.compared === 1 ? "" : "s"} checked.</p>`;
-  } else if (quietLevel("harvester")) {
+    check = `<p class="note ok">Filter passes match the harvesters' own counts in all ${fmt(C.compared)} finished sub-slot${C.compared === 1 ? "" : "s"} checked.</p>`;
+  } else if (quietLevel("harvester") && !state.feed) {
     check = `<p class="note">The harvester logs at ${esc(quietLevel("harvester"))}, so these counts can't be checked against its own.</p>`;
   } else {
     check = `<p class="note">Filter passes are checked against the harvester's count once a full sub-slot (about 10 minutes) has been seen.</p>`;
@@ -666,6 +673,24 @@ function renderPeers() {
   }).join("");
   for (const key of peerSamples.keys()) if (!live.has(key)) peerSamples.delete(key);
   $("peers").innerHTML = `<table><thead><tr><th>IP</th><th>Type</th><th>Height</th><th>Uploaded</th><th>Downloaded</th><th>Connected for</th></tr></thead>
+    <tbody>${rows}</tbody></table>`;
+}
+
+function renderHarvesters() {
+  const hs = state.harvesters || [];
+  const slow = hs.reduce((n, h) => n + h.slow, 0);
+  $("harvesters-key").textContent = hs.length ? `${fmt(hs.length)} connected${slow ? ` · ${fmt(slow)} lookup${slow === 1 ? "" : "s"} over 8 s` : ""}` : "";
+  if (!hs.length) { $("harvesters").innerHTML = `<p class="empty">${state.services.farmer ? "No harvesters connected to the farmer." : "The farmer isn't running."}</p>`; return; }
+  const note = state.feed ? "" : `<p class="note">Lookups aren't shown: the dashboard reads them from the Chia daemon, which isn't reachable. Start Chia with <code>chia start farmer</code> to run it.</p>`;
+  const rows = hs.map((h) => {
+    const name = `${esc(h.host.includes(":") ? `[${h.host}]` : h.host)}${h.local ? ` <span class="sub">this machine</span>` : ""}`;
+    const plots = `${fmt(h.plots)}${h.files !== h.plots ? ` <span class="sub">in ${fmt(h.files)} ${plural(h.files, "file")}</span>` : ""}${h.syncing ? ` <span class="sub">syncing</span>` : ""}`;
+    if (!h.sps) return `<tr><td>${name}</td><td>${plots}</td><td class="sub" colspan="4">${state.feed ? "No reports yet" : "–"}</td></tr>`;
+    return `<tr><td>${name}</td><td>${plots}</td><td>${fmt(h.sps)}</td><td>${(h.passed / h.sps).toFixed(2)}</td>
+      <td class="${h.slow ? "behind" : ""}">${ms(h.avg_s)} <span class="sub">avg</span> ${ms(h.max_s)} <span class="sub">max</span>${h.slow ? ` <span class="sub">(${fmt(h.slow)} over 8 s)</span>` : ""}</td>
+      <td>${since(h.last_t)}${state.now - h.last_t >= 60 ? " ago" : ""}</td></tr>`;
+  }).join("");
+  $("harvesters").innerHTML = `${note}<table><thead><tr><th>Harvester</th><th>Plots</th><th>Signage points</th><th>Passed per SP</th><th>Lookup time</th><th>Last report</th></tr></thead>
     <tbody>${rows}</tbody></table>`;
 }
 
@@ -730,7 +755,7 @@ function renderTab() {
 function render() {
   if (!state?.ready) return;
   $("network").textContent = state.network;
-  renderHealth(); renderHero(); renderFigures(); renderPlotting(); renderSp(); renderFeed(); renderStrength(); renderPeers(); checkForWin();
+  renderHealth(); renderHero(); renderFigures(); renderPlotting(); renderSp(); renderFeed(); renderStrength(); renderHarvesters(); renderPeers(); checkForWin();
   renderTab();
 }
 async function poll() {

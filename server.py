@@ -9,6 +9,7 @@ Run it with the chia-blockchain venv active and CHIA_ROOT pointing at your testn
 from __future__ import annotations
 
 import argparse
+import asyncio
 import hashlib
 import itertools
 import json
@@ -24,6 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 try:
+    import aiohttp
     import psutil
     import yaml
     from chia_rs import PlotParam, ProofOfSpace
@@ -73,6 +75,7 @@ LOG_PATH = ROOT / "log/debug.log"
 BACKFILL_SECONDS = 4 * 3600  # how much log history to read on start
 BACKFILL_MAX_BYTES = 64_000_000  # at DEBUG, 4 hours can be a lot of log
 LOG_LEVEL_EVERY = 30.0
+SLOW_LOOKUP_SECONDS = 8  # the harvester warns above this (chia/harvester/harvester_api.py)
 
 # Same constants the full node runs with (see chia/full_node/start_full_node.py).
 _overrides = dict(CONFIG["full_node"]["network_overrides"]["constants"][CONFIG["selected_network"]])
@@ -123,6 +126,58 @@ def _local_harvester_id() -> str | None:
 
 
 LOCAL_HARVESTER = _local_harvester_id()
+
+
+class FarmingFeed:
+    """Every harvester's result for each signage point (filter passes, proofs, lookup time), as the farmer relays
+    it to the Chia daemon for monitoring tools. Unlike the harvester's log, this covers remote harvesters too.
+
+    It subscribes as "metrics", like other monitoring tools, so the GUI and any other subscriber still get every
+    event. It only registers and then reads: the daemon writes to its subscribers one after another, so a reader
+    that stalled could hold up the others. Messages are parsed and queued on this thread and nothing else, and any
+    error closes the connection.
+    """
+
+    RETRY_SECONDS = (5, 10, 30, 60)
+
+    def __init__(self) -> None:
+        self.reports: deque = deque(maxlen=20_000)  # taken by the collector each tick
+        self.connected = False
+
+    def start(self) -> None:
+        threading.Thread(target=lambda: asyncio.run(self._run()), daemon=True, name="farming-feed").start()
+
+    async def _run(self) -> None:
+        failures = 0
+        while True:
+            try:
+                await self._listen()
+            except Exception:  # daemon down or restarting; try again below
+                pass
+            failures = 0 if self.connected else failures + 1
+            self.connected = False
+            await asyncio.sleep(self.RETRY_SECONDS[min(failures, len(self.RETRY_SECONDS) - 1)])
+
+    async def _listen(self) -> None:
+        url = f"wss://{CONFIG.get('self_hostname', 'localhost')}:{CONFIG.get('daemon_port', 55400)}"
+        async with aiohttp.ClientSession() as session, session.ws_connect(
+            url, ssl=_ssl_context("daemon"), heartbeat=30, max_msg_size=CONFIG.get("daemon_max_message_size", 50_000_000)
+        ) as ws:
+            await ws.send_json({
+                "command": "register_service", "data": {"service": "metrics"}, "ack": False,
+                "request_id": os.urandom(16).hex(), "destination": "daemon", "origin": "metrics",
+            })
+            async for msg in ws:
+                if msg.type != aiohttp.WSMsgType.TEXT:
+                    return
+                message = json.loads(msg.data)
+                if message.get("command") == "register_service":
+                    self.connected = bool(message.get("data", {}).get("success"))
+                elif message.get("command") == "new_farming_info":
+                    self.reports.append(message["data"]["farming_info"])
+
+
+feed = FarmingFeed()
 
 
 def log_level(service: str) -> str:
@@ -250,9 +305,10 @@ class StrengthStats:
     """Filter passes, proofs and wins per plot strength, to check that strength behaves as designed.
 
     The harvester only logs totals per signage point, so every plot's filter result is recomputed here with the
-    same functions and gating the harvester uses (chia/harvester/harvester_api.py). As a check, our totals for
-    this machine's harvester are compared with its log for each finished sub-slot; remote harvesters' logs
-    aren't readable here. Counts are saved to STATS_PATH across restarts.
+    same functions and gating the harvester uses (chia/harvester/harvester_api.py). As a check, our totals per
+    harvester are compared with what each harvester reported for every finished sub-slot: from the farming feed,
+    or from this machine's harvester log when the feed isn't available. Counts are saved to STATS_PATH across
+    restarts.
     """
 
     def __init__(self) -> None:
@@ -261,8 +317,9 @@ class StrengthStats:
         self.seen_proofs: dict[str, None] = {}
         self.since = time.time()
         self.prev_challenge: dict[str, str] = {}
-        self.ours: dict[str, list] = {}  # challenge prefix -> [signage points, passes, complete]
+        self.ours: dict[str, list] = {}  # challenge prefix -> [signage points, {harvester: passes}, complete]
         self.theirs: dict[str, list] = {}  # challenge prefix -> [signage points, eligible plots], from the log
+        self.reported: dict[str, dict[str, list]] = {}  # challenge prefix -> {harvester: [signage points, passes]}
         self.current_prefix: str | None = None
         self.since_height: int | None = None  # wins count from the block after this
         self.last_save = 0.0
@@ -305,6 +362,13 @@ class StrengthStats:
         t = self.theirs.setdefault(challenge_prefix.lower(), [0, 0])
         t[0] += 1
         t[1] += eligible
+
+    def harvester_report(self, challenge_prefix: str, harvester: str, passed: int) -> None:
+        r = self.reported.setdefault(challenge_prefix, {}).setdefault(harvester, [0, 0])
+        r[0] += 1
+        r[1] += passed
+        for prefix in list(self.reported)[: max(0, len(self.reported) - 500)]:
+            del self.reported[prefix]
 
     def update(self, sps: list[dict], plots: list[dict], peak: int, last_tx: int) -> None:
         if self.since_height is None:
@@ -354,7 +418,8 @@ class StrengthStats:
         challenge, index = _hex(sp["challenge_hash"]), int(sp["signage_point_index"])
         difficulty = int(sp["difficulty"])
         sp_interval_iters = int(sp["sub_slot_iters"]) // int(CONSTANTS.NUM_SPS_SUB_SLOT)
-        passes, complete, fc = 0, True, None
+        passes: dict[str, int] = {}
+        complete, fc = True, None
         for p in plots:
             c = self._c(p["cls"])
             if p["cls"] == "v1":
@@ -383,25 +448,35 @@ class StrengthStats:
             # passes or fails as one, with one proof per plot in it.
             c["expected_proofs"] += 2.0 ** -bits * p["count"] * self._eligible_chance(p, last_tx, difficulty, sp_interval_iters)
             c["passes"] += passed
-            # Only this machine's harvester log is read, so the check counts only its plots.
-            passes += passed and p["local"]
+            passes[p["harvester"]] = passes.get(p["harvester"], 0) + passed
         prefix = challenge[:10]
         self.current_prefix = prefix
-        o = self.ours.setdefault(prefix, [0, 0, True])
+        o = self.ours.setdefault(prefix, [0, {}, True])
         o[0] += 1
-        o[1] += passes
+        for harvester, n in passes.items():
+            o[1][harvester] = o[1].get(harvester, 0) + n
         o[2] = o[2] and complete
 
     def check(self) -> dict:
-        """Compare with the harvester per finished sub-slot where both saw the same signage points."""
+        """Compare with each harvester per finished sub-slot where both saw the same signage points."""
         compared, mismatches = 0, []
         for prefix, (n, passes, complete) in self.ours.items():
-            t = self.theirs.get(prefix)
-            if prefix == self.current_prefix or not complete or t is None or t[0] != n:
+            if prefix == self.current_prefix or not complete:
                 continue
-            compared += 1
-            if t[1] != passes:
-                mismatches.append({"challenge": prefix, "ours": passes, "harvester": t[1], "sps": n})
+            theirs = dict(self.reported.get(prefix, {}))
+            if LOCAL_HARVESTER not in theirs and prefix in self.theirs:
+                theirs[LOCAL_HARVESTER] = self.theirs[prefix]
+            checked = False
+            for harvester, (their_n, their_passes) in theirs.items():
+                if their_n != n:
+                    continue
+                checked = True
+                if their_passes != passes.get(harvester, 0):
+                    mismatches.append({
+                        "challenge": prefix, "ours": passes.get(harvester, 0), "harvester": their_passes, "sps": n,
+                        "local": harvester == LOCAL_HARVESTER,
+                    })
+            compared += checked
         return {"compared": compared, "mismatches": mismatches[-5:], "mismatch_count": len(mismatches)}
 
     def snapshot(self, plots: list[dict], chain: list[dict], last_tx: int | None) -> dict:
@@ -469,7 +544,7 @@ def plots_for_stats(plot_list: dict | None) -> list[dict]:
             "param": PlotParam.make_v1(p["size"]) if s is None else PlotParam.make_v2(uint16(0), uint8(int(p.get("meta_group") or 0)), uint8(s)),
             "count": plot_count(p),
             "gb": p["file_size"] / 1e9,
-            "local": p["local"],
+            "harvester": p["harvester"],
         })
     return out
 
@@ -510,6 +585,7 @@ class Collector:
         self.last_level_check = 0.0
         self.our_ph: str | None = None
         self.harvester_plots: dict[str, tuple[float, list[dict]]] = {}  # node id -> (last sync time, plots)
+        self.harvester_reports: dict[str, dict] = {}  # node id -> totals and recent lookups, from the farming feed
         self.started = time.time()
 
     # ---- blocks -------------------------------------------------------
@@ -662,7 +738,7 @@ class Collector:
         Without the farmer, the harvester on this machine is asked directly."""
         if harvesters is None:
             local = rpc("harvester", "get_plots")
-            return {"plots": [{**p, "local": True} for p in local["plots"]]} if local else None
+            return {"plots": [{**p, "local": True, "harvester": LOCAL_HARVESTER} for p in local["plots"]]} if local else None
         plots: list[dict] = []
         cache = {}
         for h in harvesters["harvesters"]:
@@ -679,12 +755,53 @@ class Collector:
                     page, page_count = page + 1, r["page_count"]
                 else:
                     local = node_id == LOCAL_HARVESTER
-                    cached = (synced, [{**p, "local": local} for p in fetched])
+                    cached = (synced, [{**p, "local": local, "harvester": node_id} for p in fetched])
             if cached is not None:
                 cache[node_id] = cached
                 plots += cached[1]
         self.harvester_plots = cache
         return {"plots": plots}
+
+    def _take_reports(self) -> None:
+        """Each harvester's results per signage point, from the farming feed."""
+        while feed.reports:
+            r = feed.reports.popleft()
+            secs = r["lookup_time"] / 1e6
+            h = self.harvester_reports.setdefault(r["node_id"], {
+                "sps": 0, "passed": 0, "proofs": 0, "sum_s": 0.0, "max_s": 0.0, "slow": 0, "last_t": 0, "recent": deque(maxlen=240),
+            })
+            h["sps"] += 1
+            h["passed"] += r["passed_filter"]
+            h["proofs"] += r["proofs"]
+            h["sum_s"] += secs
+            h["max_s"] = max(h["max_s"], secs)
+            h["slow"] += secs > SLOW_LOOKUP_SECONDS
+            h["last_t"] = r["timestamp"]
+            h["recent"].append(secs)
+            strength.harvester_report(_hex(r["challenge_hash"])[:10], r["node_id"], r["passed_filter"])
+
+    def _harvesters(self, harvesters: dict | None) -> list[dict]:
+        """Every harvester connected to the farmer, with how its lookups have gone since the dashboard started."""
+        out = []
+        for h in (harvesters or {}).get("harvesters", []):
+            node_id = h["connection"]["node_id"]
+            r = self.harvester_reports.get(node_id)
+            out.append({
+                "host": h["connection"]["host"],
+                "local": node_id == LOCAL_HARVESTER,
+                "plots": h.get("plot_count", h["plots"]),
+                "files": h["plots"],
+                "syncing": h.get("syncing") is not None,
+                "sps": r["sps"] if r else 0,
+                "passed": r["passed"] if r else 0,
+                "proofs": r["proofs"] if r else 0,
+                "avg_s": r["sum_s"] / r["sps"] if r else None,
+                "max_s": r["max_s"] if r else None,
+                "slow": r["slow"] if r else 0,
+                "last_t": r["last_t"] if r else None,
+                "recent": list(r["recent"]) if r else [],
+            })
+        return sorted(out, key=lambda h: (not h["local"], h["host"]))
 
     # ---- main loop ----------------------------------------------------
     def tick(self) -> None:
@@ -704,6 +821,7 @@ class Collector:
         wsync = rpc("wallet", "get_sync_status")
         wheight = rpc("wallet", "get_height_info")
         self._read_log()
+        self._take_reports()
         self._flush_proofs(now)
         if now - self.last_level_check >= LOG_LEVEL_EVERY:
             self.last_level_check = now
@@ -849,6 +967,8 @@ class Collector:
             "started": self.started,
             "log_levels": self.log_levels,
             "strength": strength_snapshot,
+            "harvesters": self._harvesters(harvesters),
+            "feed": feed.connected,
             "plotting": plotting_status({Path(p["filename"]).name for p in plot_list["plots"] if p["local"]} if plot_list else None),
         }
         with self.lock:
@@ -894,6 +1014,7 @@ if __name__ == "__main__":
         httpd = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     except OSError as e:
         raise SystemExit(f"Can't listen on port {PORT} ({e.strerror}). Pick another one with --port.") from None
+    feed.start()
     threading.Thread(target=collector.run, daemon=True).start()
     url = f"http://127.0.0.1:{PORT}"
     print(f"Dashboard for {CONFIG['selected_network']} running at {url}  (Ctrl-C to stop)", flush=True)
