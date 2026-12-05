@@ -112,7 +112,9 @@ Without it, lookups come from this machine's harvester log only.
 ## Good to know
 
 - It only reads. It never sends a transaction or changes your config.
-- The page is served on 127.0.0.1 only, so other machines on your network can't open it.
+- The page is served on 127.0.0.1 only. To open it from other machines on your network, start it with
+  `--host 0.0.0.0` and browse to `http://<this machine's IP>:8899`. Anyone on that network can then see
+  your farm's status, including your reward address and peers.
 - v2 plots don't pass the filter until the hard fork height, so "v2 qualities" stays at 0 until then.
 - v2 plots need the solver: run `chia_solver`, then
   `chia rpc farmer connect_to_solver '{"host": "localhost", "port": 8666}'`.

@@ -55,6 +55,7 @@ except ImportError as e:
 parser = argparse.ArgumentParser(description="Live dashboard for a Chia PoS2 testnet farm.")
 parser.add_argument("--root", default=os.environ.get("CHIA_ROOT", "~/.chia/mainnet"), help="Chia root folder (default: $CHIA_ROOT)")
 parser.add_argument("--port", type=int, default=int(os.environ.get("DASH_PORT", "8899")), help="port to serve on (default: 8899)")
+parser.add_argument("--host", default=os.environ.get("DASH_HOST", "127.0.0.1"), help="address to listen on; 0.0.0.0 makes it reachable from your LAN (default: 127.0.0.1)")
 parser.add_argument("--open", action="store_true", help="open the dashboard in your browser")
 ARGS = parser.parse_args() if __name__ == "__main__" else parser.parse_args([])
 
@@ -1039,13 +1040,14 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     try:
-        httpd = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+        httpd = ThreadingHTTPServer((ARGS.host, PORT), Handler)
     except OSError as e:
         raise SystemExit(f"Can't listen on port {PORT} ({e.strerror}). Pick another one with --port.") from None
     feed.start()
     threading.Thread(target=collector.run, daemon=True).start()
     url = f"http://127.0.0.1:{PORT}"
-    print(f"Dashboard for {CONFIG['selected_network']} running at {url}  (Ctrl-C to stop)", flush=True)
+    where = url if ARGS.host == "127.0.0.1" else f"{url} and http://<this machine's IP>:{PORT}"
+    print(f"Dashboard for {CONFIG['selected_network']} running at {where}  (Ctrl-C to stop)", flush=True)
     if ARGS.open:
         import webbrowser
 
