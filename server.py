@@ -1,9 +1,14 @@
+# /// script
+# requires-python = ">=3.11,<3.15"
+# dependencies = ["chia-blockchain==3.0.0b1"]
+# ///
 """Live dashboard for a Chia PoS2 testnet farm.
 
-Run it with the chia-blockchain venv active and CHIA_ROOT pointing at your testnet:
-    cd chia-blockchain && . ./activate
-    export CHIA_ROOT=~/.chia/<network_name>
-    python path/to/server.py --open
+With uv, which installs the Chia code it needs from PyPI on first run:
+    uv run server.py --open
+or with any Python environment that has chia-blockchain installed:
+    python server.py --open
+It reads ~/.chia/mainnet (where the Chia app keeps testnet11 too), or the folder in CHIA_ROOT or --root.
 """
 
 from __future__ import annotations
@@ -28,7 +33,7 @@ try:
     import aiohttp
     import psutil
     import yaml
-    from chia_rs import PlotParam, ProofOfSpace
+    from chia_rs import ConsensusConstants, PlotParam, ProofOfSpace
     from chia_rs.sized_bytes import bytes32
     from chia_rs.sized_ints import uint8, uint16
 
@@ -48,8 +53,8 @@ try:
 except ImportError as e:
     raise SystemExit(
         f"Can't load Chia ({e}).\n"
-        "Run this with the venv of a chia-blockchain checkout on the hardfork-testnet branch:\n"
-        "  cd chia-blockchain && . ./activate"
+        "Run it with uv, which installs what it needs:  uv run server.py\n"
+        "or from a Python environment with chia-blockchain installed:  pip install chia-blockchain==3.0.0b1"
     ) from None
 
 parser = argparse.ArgumentParser(description="Live dashboard for a Chia PoS2 testnet farm.")
@@ -79,12 +84,16 @@ BACKFILL_MAX_BYTES = 64_000_000  # at DEBUG, 4 hours can be a lot of log
 LOG_LEVEL_EVERY = 30.0
 SLOW_LOOKUP_SECONDS = 8  # the harvester warns above this (chia/harvester/harvester_api.py)
 
-# Same constants the full node runs with (see chia/full_node/start_full_node.py).
-_overrides = dict(CONFIG["full_node"]["network_overrides"]["constants"][CONFIG["selected_network"]])
+# Until the full node answers, the constants it would build from config.yaml and the testnet values built into
+# this chia-blockchain version (see chia/full_node/start_full_node.py). use_node_constants() replaces them with
+# the node's own, which also covers values built into the node's version but not this one.
+_overrides = dict(CONFIG["full_node"]["network_overrides"]["constants"].get(CONFIG["selected_network"], {}))
 update_testnet_overrides(CONFIG["selected_network"], _overrides)
 CONSTANTS = replace_str_to_bytes(DEFAULT_CONSTANTS, **_overrides)
+CONSTANTS_FROM_NODE = False
 FORK_HEIGHT = int(CONSTANTS.HARD_FORK2_HEIGHT)
 V1_CUTOFF = v1_cut_off_height(CONSTANTS)
+CHAIN_LEAD_IN = 20_000  # blocks before the fork to show; longer chains (testnet11) aren't loaded from genesis
 
 PEER_TYPES = {1: "full node", 2: "harvester", 3: "farmer", 4: "timelord", 5: "introducer", 6: "wallet", 7: "data layer"}
 
@@ -116,6 +125,28 @@ def rpc(service: str, endpoint: str, payload: dict | None = None) -> dict | None
     except (OSError, ValueError):
         return None
     return body if body.get("success") else None
+
+
+def use_node_constants() -> bool:
+    """Switch to the full node's consensus constants, if it's up and new enough to share them."""
+    global CONSTANTS, CONSTANTS_FROM_NODE, FORK_HEIGHT, V1_CUTOFF, SPS_PER_DAY, GENESIS
+    resp = rpc("full_node", "get_constants")
+    if resp is None:
+        return False
+    CONSTANTS = ConsensusConstants.from_json_dict(resp["constants"])
+    CONSTANTS_FROM_NODE = True
+    FORK_HEIGHT = int(CONSTANTS.HARD_FORK2_HEIGHT)
+    V1_CUTOFF = v1_cut_off_height(CONSTANTS)
+    SPS_PER_DAY = int(CONSTANTS.NUM_SPS_SUB_SLOT) * 86400 / int(CONSTANTS.SUB_SLOT_TIME_TARGET)
+    GENESIS = CONSTANTS.GENESIS_CHALLENGE.hex()
+    return True
+
+
+def chain_start(peak: int) -> int:
+    """First block the dashboard loads: genesis, or CHAIN_LEAD_IN blocks before the fork (or before the peak, while
+    the fork is further away than that) on a chain too long to load whole."""
+    start = max(0, min(peak, FORK_HEIGHT) - CHAIN_LEAD_IN)
+    return 0 if start < CHAIN_LEAD_IN else start
 
 
 def _local_harvester_id() -> str | None:
@@ -592,6 +623,7 @@ class Collector:
         self.harvester_plots: dict[str, tuple[float, list[dict]]] = {}  # node id -> (last sync time, plots)
         self.harvester_reports: dict[str, dict] = {}  # node id -> totals and recent lookups, from the farming feed
         self.started = time.time()
+        self.last_constants_try = 0.0
 
     # ---- blocks -------------------------------------------------------
     def _ingest_blocks(self, start: int, end: int) -> None:
@@ -616,14 +648,14 @@ class Collector:
                 self.kind_order.append(self.blocks[h]["kind"])
 
     def _sync_blocks(self, peak: int) -> None:
-        for h in [h for h in self.blocks if h > peak]:
+        start = chain_start(peak)
+        for h in [h for h in self.blocks if h > peak or h < start]:
             del self.blocks[h]
         # Re-read the tip so short reorgs are picked up, then backfill older blocks a chunk at a time.
-        self._ingest_blocks(max(0, peak - 8), peak + 1)
-        missing = [h for h in range(peak + 1) if h not in self.blocks]
-        if missing:
-            top = missing[-1]
-            self._ingest_blocks(max(0, top - 199), top + 1)
+        self._ingest_blocks(max(start, peak - 8), peak + 1)
+        top = next((h for h in range(peak, start - 1, -1) if h not in self.blocks), None)
+        if top is not None:
+            self._ingest_blocks(max(start, top - 199), top + 1)
 
     def _avg_block_time(self, peak: int) -> float:
         if peak < 600:
@@ -831,6 +863,10 @@ class Collector:
         b["n"] += 1
 
     def tick(self) -> None:
+        if not CONSTANTS_FROM_NODE and time.time() - self.last_constants_try >= 60:
+            self.last_constants_try = time.time()
+            if use_node_constants():
+                print(f"Using the full node's constants: fork at {FORK_HEIGHT:,}, v1 cut-off at {V1_CUTOFF:,}", flush=True)
         if self.our_ph is None:
             targets = rpc("farmer", "get_reward_targets", {"search_for_private_key": False})
             if targets:
@@ -918,7 +954,8 @@ class Collector:
 
         chain = [self.blocks[h] for h in sorted(self.blocks)]
         peak_h = node["height"] if node else (chain[-1]["h"] if chain else -1)
-        seq = "".join(self.blocks[h]["kind"][1] if h in self.blocks else "0" for h in range(peak_h + 1))
+        start = chain_start(peak_h) if peak_h >= 0 else 0
+        seq = "".join(self.blocks[h]["kind"][1] if h in self.blocks else "0" for h in range(start, peak_h + 1))
         ours_kind = {"v1": 0, "v2": 0}
         for b in chain:
             if b["ours"]:
@@ -957,6 +994,7 @@ class Collector:
             fork = {
                 "height": FORK_HEIGHT,
                 "v1_cutoff": V1_CUTOFF,
+                "from_node": CONSTANTS_FROM_NODE,
                 "phase_out_epochs": (V1_CUTOFF - FORK_HEIGHT) // int(CONSTANTS.EPOCH_BLOCKS),
                 "block_time": bt,
                 "eta": anchor_t + (FORK_HEIGHT - anchor_h) * bt,
@@ -987,7 +1025,7 @@ class Collector:
             "wallet": wallet,
             "peers": peers,
             "kinds": self.kind_order,
-            "chain": {"count": len(chain), "mix": mix, "ours": ours, "ours_by_kind": ours_kind, "seq": seq, "last_win_t": last_win_t},
+            "chain": {"start": start, "count": len(chain), "mix": mix, "ours": ours, "ours_by_kind": ours_kind, "seq": seq, "last_win_t": last_win_t},
             "history": list(self.history),
             "traffic": list(self.traffic),
             "sps": list(self.sps)[-240:],

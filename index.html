@@ -364,18 +364,19 @@ function renderHero() {
 }
 
 function renderRibbon() {
-  const el = $("ribbon"), f = state.fork, seq = state.chain.seq, peak = state.node.height;
+  const el = $("ribbon"), f = state.fork, seq = state.chain.seq, peak = state.node.height, S = state.chain.start || 0;
   const W = el.clientWidth || 900, step = W < 600 ? 3 : 4, bw = step - 1, nb = Math.floor(W / step);
   const top = 20, bh = 64, base = top + bh, H = base + 36;
-  const D = Math.max(f.v1_cutoff * 1.1, (peak + 1) * 1.04), bs = Math.ceil(D / nb);
-  const x = (height) => (height / bs) * step, endX = nb * step;
-  const ours = new Set(state.chain.ours), lastBin = Math.floor(peak / bs);
+  // Blocks from S, the first one the server loads (genesis unless the chain is long), to past the v1 cut-off.
+  const D = Math.max((f.v1_cutoff - S) * 1.1, (peak + 1 - S) * 1.04), bs = Math.ceil(D / nb);
+  const x = (height) => ((height - S) / bs) * step, endX = nb * step;
+  const ours = new Set(state.chain.ours), lastBin = Math.floor((peak - S) / bs);
   let bars = "", notches = "", hits = "";
   const notchSpans = [];
   for (let i = 0; i <= lastBin; i++) {
-    const s = i * bs, e = Math.min(s + bs, peak + 1);
+    const s = S + i * bs, e = Math.min(s + bs, peak + 1);
     let v1 = 0, v2 = 0, mine = 0;
-    for (let k = s; k < e; k++) { const c = seq[k]; if (c === "1") v1++; else if (c === "2") v2++; if (ours.has(k)) mine++; }
+    for (let k = s; k < e; k++) { const c = seq[k - S]; if (c === "1") v1++; else if (c === "2") v2++; if (ours.has(k)) mine++; }
     const X = i * step, hgt = i === lastBin ? Math.max(6, bh * (e - s) / bs) : bh, n = v1 + v2;
     const rect = (y, h, fill) => h > 0 ? `<rect${i === lastBin ? ` class="edge"` : ""} x="${X}" y="${y}" width="${bw}" height="${h}" fill="${fill}" style="--i:${i}"/>` : "";
     if (n) {
@@ -414,6 +415,10 @@ function renderRibbon() {
   const nowLeft = nowAnchorEnd ? nowX - nowLabelW : nowX, nowRight = nowAnchorEnd ? nowX : nowX + nowLabelW;
   // Labels go below the ribbon, or above it when they'd collide with "Now" or each other; if neither fits, the line stays unlabelled.
   const taken = { [ly]: [[nowLeft, nowRight]], [top - 10]: notchSpans };  // above the ribbon, our win markers
+  if (S > 0 && nowX > 160) {
+    marks += `<text x="0" y="${ly}">From ${fmt(S)}</text>`;
+    taken[ly].push([0, 90]);
+  }
   const fits = (y, lx, w) => taken[y].every(([l, r]) => lx > r + 12 || lx + w < l - 12);
   for (const [mx, label, w] of [[fx, `Fork at ${fmt(f.height)}`, 100], [cx, `v1 cut-off at ${fmt(f.v1_cutoff)}`, 136]]) {
     marks += `<line x1="${mx}" x2="${mx}" y1="${top - 6}" y2="${base + 8}" stroke="var(--ink)" stroke-width="1.5"/>`;
@@ -427,7 +432,7 @@ function renderRibbon() {
   marks += `<text class="strong" x="${nowAnchorEnd ? nowX - 4 : nowX}" y="${ly}" text-anchor="${nowAnchorEnd ? "end" : "start"}">Now ${fmt(peak)}</text>`;
 
   setHtml(el, `<svg width="${W}" height="${H}" class="${ribbonIntro ? "intro" : ""}" role="img"
-      aria-label="Chain from genesis to block ${fmt(peak)}, with the hard fork at ${fmt(f.height)} and the v1 cut-off at ${fmt(f.v1_cutoff)}">
+      aria-label="Chain from ${S ? `block ${fmt(S)}` : "genesis"} to block ${fmt(peak)}, with the hard fork at ${fmt(f.height)} and the v1 cut-off at ${fmt(f.v1_cutoff)}">
     <defs><pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
       <rect width="7" height="7" fill="var(--v2)" fill-opacity=".06"/><line x1="0" y1="0" x2="0" y2="7" stroke="var(--rule)" stroke-width="2.5"/></pattern></defs>
     ${regions}<g class="bars">${bars}</g>${notches}${marks}${hits}</svg>`);
@@ -449,10 +454,12 @@ function renderFigures() {
       <dt>Share</dt><dd>${num(farm?.share != null ? (farm.share * 100).toFixed(2) : "–", "%")}</dd>
       <dt>Time to win</dt><dd>${durationNum(farm?.etw)}</dd></dl>`);
 
+  // On a chain too long to load from genesis, block counts start at the first block loaded.
+  const sinceTip = chain.start ? ` data-tip-title="Since block ${fmt(chain.start)}" data-tip="Older blocks aren't loaded on a chain this long."` : "";
   const space = bytes(node?.space);
   setHtml($("fig-network"), `<div class="head"><h2>Network</h2></div>
     <div class="bigrow"><p class="big n">${space[0]}<small>${space[1]}</small></p>${sparkline(history)}</div>
-    <dl class="facts">${["v1", "v2"].map((v) => { const n = chain.mix[v] || 0; return `<dt><i class="sw" style="background:var(--${v})"></i>${v}</dt><dd>${num(fmt(n), plural(n, "block"))}</dd>`; }).join("")}
+    <dl class="facts">${["v1", "v2"].map((v) => { const n = chain.mix[v] || 0; return `<dt><i class="sw" style="background:var(--${v})"></i>${v}</dt><dd${sinceTip}>${num(fmt(n), plural(n, "block"))}</dd>`; }).join("")}
       <dt>Height</dt><dd>${num(node ? fmt(node.height) : "–")}</dd></dl>`);
 
   const txch = wallet ? wallet.confirmed / 1e12 : null;
@@ -460,7 +467,7 @@ function renderFigures() {
   setHtml($("fig-wallet"), `<div class="head"><h2>Rewards</h2></div>
     <div class="bigrow"><p class="big n">${txch == null ? "–" : txch.toLocaleString(undefined, { maximumFractionDigits: 4 })}<small>TXCH</small></p></div>
     <dl class="facts">${pending}
-      ${["v1", "v2"].map((v) => { const n = chain.ours_by_kind[v]; return `<dt><i class="sw" style="background:var(--${v})"></i>${v}</dt><dd>${num(fmt(n), plural(n, "block"))}</dd>`; }).join("")}
+      ${["v1", "v2"].map((v) => { const n = chain.ours_by_kind[v]; return `<dt><i class="sw" style="background:var(--${v})"></i>${v}</dt><dd${sinceTip}>${num(fmt(n), plural(n, "block"))}</dd>`; }).join("")}
       <dt>Last win</dt><dd>${!chain.ours.length ? num("–", "none yet") : chain.last_win_t ? durationNum(state.now - chain.last_win_t, " ago") : num(fmt(chain.ours[chain.ours.length - 1]), "block")}</dd></dl>`);
 }
 // A fact value: the number large, its unit small after it.
@@ -594,7 +601,7 @@ function celebrate(scale = 1) {
 }
 function checkForWin() {
   // Only compare once the server has loaded the whole chain; a backfill after a restart isn't a win.
-  const complete = state.node && state.chain.count >= state.node.height + 1;
+  const complete = state.node && state.chain.count >= state.node.height + 1 - (state.chain.start || 0);
   if (!complete) { lastWins = null; return; }
   const wins = state.chain.ours.length;
   if (lastWins != null && wins > lastWins) {

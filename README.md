@@ -1,8 +1,8 @@
 # Chia testnet monitor
 
-A live monitor for your farm on Chia's ephemeral PoS2 testnets. It counts down to the hard fork,
-shows every block from genesis to the v1 cut-off by plot version, and splits your plots,
-proofs and rewards by v1 and v2. Wins get confetti.
+A live monitor for your farm on Chia's PoS2 testnets: testnet11, and the short-lived test networks
+before it. It counts down to the hard fork, shows the chain up to the v1 cut-off by plot version, and
+splits your plots, proofs and rewards by v1 and v2. Wins get confetti.
 
 It also checks that plot strength behaves as designed: it recomputes every plot's filter result per
 signage point, compares the totals with the harvester's own log, and shows passes, proofs and wins per
@@ -13,85 +13,38 @@ traffic, and a browser tab that changes colour when something is down are on the
 
 ## Run it
 
-You need the `hardfork-testnet` branch of chia-blockchain installed and a node running, as in the
-testnet instructions. Clone this repo once:
+You need a Chia node running on the testnet. The Chia app from the installer (3.0.0 beta 1 or later) is
+enough; you don't need a clone of chia-blockchain. The monitor runs with [uv](https://docs.astral.sh/uv/),
+which fetches Python and the Chia code the monitor needs on its first run:
 
 ```sh
-git clone https://github.com/greimela/chia-testnet-monitor
-```
-
-Then, in the same terminal you use for `chia`:
-
-```sh
-cd chia-blockchain
-. ./activate
-export CHIA_ROOT=~/.chia/<network_name>
-python /path/to/chia-testnet-monitor/server.py --open
+git clone https://github.com/greimela/chia-testnet-monitor   # or download the zip from GitHub
+cd chia-testnet-monitor
+uv run server.py --open
 ```
 
 That opens http://127.0.0.1:8899. Use `--port 9000` if 8899 is taken, and Ctrl-C to stop.
 
-When you move to a new testnet, restart it with the new `CHIA_ROOT`.
+It reads `~/.chia/mainnet`, where the Chia app keeps its data on testnet11 too. For another folder, set
+`CHIA_ROOT` or pass `--root`.
+
+To install uv on macOS or Linux: `curl -LsSf https://astral.sh/uv/install.sh | sh`. On Windows:
+`powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`.
+
+Without uv, use any Python from 3.11 to 3.14:
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install chia-blockchain==3.0.0b1      # on Windows: .venv\Scripts\pip
+.venv/bin/python server.py --open
+```
+
+If you run Chia from source, its own venv works too: activate it and run `python server.py`.
 
 ## On Windows
 
-`pos2.ps1` runs a whole testnet setup from this folder, without WSL: the node, farmer, harvester,
-wallet, solver and this monitor, plus plotting. Everything uses its own install in
-`chia-blockchain\.venv` and its own data folder (`~\.chia\<network_name>`), so it never touches an
-installed Chia app or `~\.chia\mainnet`. `Get-Help .\pos2.ps1 -Detailed` lists the commands.
-
-1. **Install the testnet build** into `chia-blockchain\` inside this folder (you need Git and Python 3.11 or later):
-
-   ```powershell
-   git clone --branch hardfork-testnet https://github.com/Chia-Network/chia-blockchain.git
-   cd chia-blockchain; .\Install.ps1; cd ..
-   ```
-
-2. **Create the testnet's data folder** with the network name and `initial-config.yaml` from the testnet instructions:
-
-   ```powershell
-   $N = "<network_name>"
-   .\pos2.ps1 use $N
-   .\pos2.ps1 chia init
-   Copy-Item <path to initial-config.yaml> "$HOME\.chia\$N\config\config.yaml" -Force
-   .\pos2.ps1 chia init                      # fills in the certificates for the new config
-   .\pos2.ps1 chia configure --set-log-level INFO
-   ```
-
-3. **Move the daemon port.** Hyper-V and Docker often reserve ports 55387 to 55486, so the default daemon
-   port 55400 can't be opened. In `~\.chia\<network_name>\config\config.yaml`, change both
-   `daemon_port: 55400` lines to `daemon_port: 56400`.
-   `netsh interface ipv4 show excludedportrange protocol=tcp` shows what's reserved on your PC.
-
-4. **Add a key**, then point rewards at it:
-
-   ```powershell
-   .\pos2.ps1 chia keys generate             # or: .\pos2.ps1 chia keys add
-   .\pos2.ps1 chia keys show                 # note the fingerprint and first wallet address
-   .\pos2.ps1 use $N <fingerprint>           # plots and the wallet use this key
-   ```
-
-   In `config.yaml`, set both `xch_target_address` lines (farmer and pool) to your wallet address
-   (`txch1...`), or your rewards go to whatever address the template had.
-
-5. **Plot and start.** Keep to the size cap in the testnet instructions.
-
-   ```powershell
-   .\pos2.ps1 plot1 -n 2                     # v1 plots, k25, about 0.7 GB each
-   .\pos2.ps1 plot2 -n 4                     # v2 plots, k28 strength 2, about 1 GB each
-   .\pos2.ps1 plotg -g 4                     # or a v2 group of 4 plots in one .gplot, with cpos
-   .\pos2.ps1 start                          # everything, with the solver and monitor hidden in the background
-   ```
-
-   `.\pos2.ps1 dashboard` opens the monitor, `.\pos2.ps1 status` shows sync and farm, `.\pos2.ps1 stop`
-   stops everything. Nothing restarts after a reboot; run `start` again. For a new testnet, repeat steps
-   2 to 5; `.\pos2.ps1 use <old name>` switches back.
-
-   `plotg` needs `cpos.exe` from the cpos release zip in `.\cpos`, and takes any `cpos plot` option.
-   It plots on the CPU unless you pass `-d gpu`, because the GPU drivers need 8 GB of VRAM.
-
-   Edit `config.yaml` with an editor that saves UTF-8 without a BOM. Windows PowerShell 5.1's
-   `Set-Content -Encoding utf8` adds one, and Chia then saves the first setting under a garbled name.
+Use the steps under [Run it](#run-it) in PowerShell: install uv with the Windows command there, then
+`uv run server.py --open`. The Chia app keeps its data in `~\.chia\mainnet`, which the monitor reads by default.
 
 ## What it reads
 
@@ -119,8 +72,14 @@ Without it, lookups come from this machine's harvester log only.
 - v2 plots need the solver: run `chia_solver`, then
   `chia rpc farmer connect_to_solver '{"host": "localhost", "port": 8666}'`.
   The dashboard warns you if you have v2 plots and the solver isn't connected.
-- No dependencies beyond what chia-blockchain already installs. The page loads the Archivo font from
-  Google Fonts and canvas-confetti from jsDelivr.
+- The fork height, v1 phase-out and filter settings come from your full node, so they match what it
+  runs with, including values built into the Chia app rather than set in `config.yaml`. Until the node
+  answers, and for nodes older than 3.0.0, they come from `config.yaml` and the values built into the
+  Chia version the monitor uses.
+- testnet11's chain is too long to load from genesis, so the monitor loads blocks from 20,000 before
+  the fork (or the last 20,000 while the fork is further off). Block counts and wins start there.
+- Its only dependency is chia-blockchain, pinned in the header of `server.py`. The page loads the
+  Archivo font from Google Fonts and canvas-confetti from jsDelivr.
 
 ## Credits
 
