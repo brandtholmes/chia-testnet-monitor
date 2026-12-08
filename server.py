@@ -78,6 +78,7 @@ POLL_SECONDS = 2.0
 HISTORY_EVERY = 10.0
 TRAFFIC_EVERY = 30.0  # peer traffic is binned this often, for the last two hours
 SECONDS_PER_BLOCK = 24 * 3600 / 4608  # same fallback as `chia farm summary`
+ETA_WINDOW = 4608  # blocks the countdown averages over: a day at the target rate, so a few slow hours don't swing it
 LOG_PATH = ROOT / "log/debug.log"
 BACKFILL_SECONDS = 4 * 3600  # how much log history to read on start
 BACKFILL_MAX_BYTES = 64_000_000  # at DEBUG, 4 hours can be a lot of log
@@ -666,8 +667,8 @@ class Collector:
         return (tx[0]["ts"] - tx[-1]["ts"]) / (tx[0]["h"] - tx[-1]["h"])
 
     def _measured_block_time(self, peak: int) -> float:
-        """Observed seconds per block over up to the last 500 blocks; better than the flat default for a countdown."""
-        tx = [b for b in (self.blocks.get(h) for h in range(peak, max(-1, peak - 500), -1)) if b and b["ts"]]
+        """Observed seconds per block over up to the last ETA_WINDOW blocks; better than the flat default for a countdown."""
+        tx = [b for b in (self.blocks.get(h) for h in range(peak, max(-1, peak - ETA_WINDOW), -1)) if b and b["ts"]]
         if len(tx) < 10 or tx[0]["h"] - tx[-1]["h"] < 30:
             return SECONDS_PER_BLOCK
         return (tx[0]["ts"] - tx[-1]["ts"]) / (tx[0]["h"] - tx[-1]["h"])
